@@ -491,7 +491,7 @@ function legacyValue_(record, aliases) {
   return '';
 }
 
-function normalizeLegacyHeader_(value) { return clean_(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function normalizeLegacyHeader_(value) { return clean_(value).toLowerCase().replace(/[^a-z0-9]+/g, ''); }
 
 function legacyDescription_(project) {
   const lines = ['Migrated from legacy Status Projek PPS.'];
