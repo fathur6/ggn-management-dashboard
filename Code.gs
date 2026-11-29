@@ -2,7 +2,28 @@
  * GGN Management Dashboard execution backend.
  * Deploy as "User accessing the web app" so Session identity is available.
  */
-const EXECUTION_SPREADSHEET_ID_ = '1tmSzIXIfeKG9NWjqtk6fLkEuEw5X2-VPwcrOdRxakuU';
+/**
+ * Spreadsheet id is resolved from the SPREADSHEET_ID script property so the
+ * production id is not stored in this repository.
+ *
+ * DEPRECATED fallback: kept only until the script property is configured on the
+ * Apps Script project (Project Settings > Script properties). Remove this
+ * constant once SPREADSHEET_ID is verified in production.
+ */
+const LEGACY_EXECUTION_SPREADSHEET_ID_ = '1tmSzIXIfeKG9NWjqtk6fLkEuEw5X2-VPwcrOdRxakuU';
+
+function getExecutionSpreadsheetId_() {
+  const configured = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  const spreadsheetId = (configured || LEGACY_EXECUTION_SPREADSHEET_ID_ || '').trim();
+  if (!spreadsheetId) {
+    throw new Error('Execution workspace is not configured. Add a SPREADSHEET_ID script property (Apps Script > Project Settings > Script properties) pointing to the GGN database spreadsheet.');
+  }
+  return spreadsheetId;
+}
+
+function openExecutionSpreadsheet_() {
+  return SpreadsheetApp.openById(getExecutionSpreadsheetId_());
+}
 const ROLES_ = ['PPS_ADMIN', 'DEPARTMENT_LEAD', 'STAFF', 'VIEWER'];
 const TASK_STATUSES_ = ['Draft', 'Planned', 'In Progress', 'Blocked', 'At Risk', 'Submitted', 'Accepted', 'Closed'];
 const SHEETS_ = {
@@ -34,7 +55,7 @@ function initializeExecutionWorkspace() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const ss = SpreadsheetApp.openById(EXECUTION_SPREADSHEET_ID_);
+    const ss = openExecutionSpreadsheet_();
     const peopleSheet = ss.getSheetByName('People');
     const actor = peopleSheet ? findPerson_(peopleSheet, identity.email) : null;
     const isConfiguredAdmin = configuredAdmins.indexOf(identity.email) !== -1;
@@ -46,7 +67,7 @@ function initializeExecutionWorkspace() {
     }
     Object.keys(SHEETS_).forEach(function(name) { ensureSheet_(ss, name); });
     const initializedPeople = ensureConfiguredAdmins_(ss.getSheetByName('People'), configuredAdmins, identity);
-    writeAudit_(ss, 'Workspace', EXECUTION_SPREADSHEET_ID_, 'INITIALIZED', '', '', identity, {
+    writeAudit_(ss, 'Workspace', getExecutionSpreadsheetId_(), 'INITIALIZED', '', '', identity, {
       configuredAdminCount: configuredAdmins.length,
       initializedPeople: initializedPeople
     });
@@ -59,7 +80,7 @@ function initializeExecutionWorkspace() {
 /** Returns the caller, role, and read-only copies of all execution tables. */
 function getExecutionBootstrap() {
   const identity = getSessionIdentity_();
-  const ss = SpreadsheetApp.openById(EXECUTION_SPREADSHEET_ID_);
+  const ss = openExecutionSpreadsheet_();
   const missingSheets = Object.keys(SHEETS_).filter(function(name) { return !ss.getSheetByName(name); });
   if (missingSheets.length) {
     return response_({ initialized: false, bootstrapRequired: true, missingSheets: missingSheets, user: { email: identity.email, role: null, department: null } });
@@ -383,7 +404,7 @@ function withWorkspaceLock_(identity, operation) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const ss = SpreadsheetApp.openById(EXECUTION_SPREADSHEET_ID_);
+    const ss = openExecutionSpreadsheet_();
     assertWorkspaceReady_(ss);
     const actor = findPerson_(ss.getSheetByName('People'), identity.email);
     if (!actor || !actor.active) throw new Error('Your Google account is not an active execution workspace user.');

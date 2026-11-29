@@ -29,6 +29,21 @@ To push local changes to Google Apps Script and deploy them instantly, use the f
 clasp push && clasp deploy
 ```
 
+## 🔐 Configuration (Script Properties)
+
+The dashboard database id is **not** stored in this repository. Configure it once in the Apps Script project:
+
+1. Open the Apps Script project bound to `.clasp.json`.
+2. Go to **Project Settings → Script properties**.
+3. Add property `SPREADSHEET_ID` with the id of the GGN database spreadsheet (the string between `/d/` and `/edit` in the sheet URL).
+4. Also add `ADMIN_EMAILS` (comma-separated) for the first workspace initialization.
+
+`Code.gs` resolves the id via `getExecutionSpreadsheetId_()`. A legacy fallback constant remains temporarily and should be deleted once `SPREADSHEET_ID` is verified in production.
+
+### Sheet access requirement
+
+`appsscript.json` deploys the web app with `executeAs: USER_ACCESSING`, so **every dashboard user must have at least Editor access to the spreadsheet** (Viewer is enough for `VIEWER` role accounts). Grant access through a Google Group to avoid maintaining individual shares. Note that direct edits inside the sheet bypass the `AuditLog`, which only records writes made through the web app.
+
 ## 🌐 Dashboard Features
 * **Role-Based Access Control (RBAC):** Separate views for General Staff (Read-only) and PPS Admins (Full Access).
 * **Tactical Timeline (Quarterly):** Visual tracking of targets vs. completed projects across Q1 to Q4.
