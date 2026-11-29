@@ -517,8 +517,8 @@
               ))}
             </nav>
             <div className="border-t border-slate-200 px-4 py-4">
-              <p className="truncate text-xs font-bold">{user.displayName || user.email}</p>
-              <p className="truncate text-[11px] text-slate-500" title={user.email}>{user.email}</p>
+              {user.displayName && <p className="truncate text-xs font-bold">{user.displayName}</p>}
+              <p className="truncate text-[11px] font-semibold text-slate-600" title={user.email}>{user.email}</p>
               <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
             </div>
           </div>
