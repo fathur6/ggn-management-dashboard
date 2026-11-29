@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ruang Kerja PPS</title>
+    <title>Pelan Taktikal PPS · GGN</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <script src="https://cdn.tailwindcss.com"></script>
@@ -17,7 +17,7 @@
           extend: {
             fontFamily: {
               sans: ["Manrope", "sans-serif"],
-              mono: ["DM Mono", "monospace"],
+              mono: ["JetBrains Mono", "monospace"],
             },
             colors: {
               ink: "#15223a",
@@ -31,50 +31,40 @@
         },
       };
     </script>
-    <script
-      crossorigin
-      src="https://unpkg.com/react@18/umd/react.development.js"
-    ></script>
-    <script
-      crossorigin
-      src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"
-    ></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
     <style>
-      body {
-        margin: 0;
-        background: #f5f7fb;
-        color: #15223a;
+      body { margin: 0; background: #f5f7fb; color: #15223a; }
+      button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+        outline: 3px solid #9bb4ff; outline-offset: 2px;
       }
-      button:focus-visible,
-      select:focus-visible,
-      input:focus-visible,
-      textarea:focus-visible {
-        outline: 3px solid #9bb4ff;
-        outline-offset: 2px;
+      .kanban-scroll { scrollbar-color: #c5cfdf transparent; scrollbar-width: thin; }
+      .field {
+        width: 100%; border-radius: .5rem; border: 1px solid #cbd5e1;
+        padding: .5rem .75rem; font-size: .875rem; font-weight: 500; background: #fff;
       }
-      .kanban-scroll {
-        scrollbar-color: #c5cfdf transparent;
-        scrollbar-width: thin;
-      }
+      .scroll-thin { scrollbar-width: thin; scrollbar-color: #c5cfdf transparent; }
     </style>
   </head>
   <body>
     <div id="pps-dashboard-root"></div>
-    <script type="text/babel">
+    <script type="text/babel" data-presets="react">
       const { useEffect, useMemo, useState } = React;
 
-      const STATUSES = [
-        "Draft",
-        "Planned",
-        "In Progress",
-        "Blocked",
-        "At Risk",
-        "Submitted",
-        "Accepted",
-        "Closed",
-      ];
+      /* ------------------------------------------------------------------ *
+       * Domain constants
+       * ------------------------------------------------------------------ */
       const DEPARTMENTS = ["Pentadbiran", "Akademik", "Hal Ehwal Siswazah"];
+      const ROLES = ["PPS_ADMIN", "DEPARTMENT_LEAD", "STAFF", "VIEWER"];
+      const ROLE_LABEL = {
+        PPS_ADMIN: "PPS Admin",
+        DEPARTMENT_LEAD: "Ketua Jabatan",
+        STAFF: "Staf",
+        VIEWER: "Pemerhati",
+      };
+      const INITIATIVE_STATUSES = ["Draft", "Planned", "In Progress", "Blocked", "Accepted", "Closed", "Legacy"];
+      const TASK_STATUSES = ["Draft", "Planned", "In Progress", "Blocked", "At Risk", "Submitted", "Accepted", "Closed"];
       const NEXT = {
         Draft: ["Planned"],
         Planned: ["In Progress", "Blocked", "At Risk"],
@@ -85,6 +75,81 @@
         Accepted: ["Closed"],
         Closed: [],
       };
+
+      const NAV = [
+        { key: "ringkasan", label: "Ringkasan", icon: "▦" },
+        { key: "projek", label: "Projek & Skop", icon: "▤" },
+        { key: "timeline", label: "Timeline", icon: "▭", soon: true },
+        { key: "pencapaian", label: "Pencapaian", icon: "◔", soon: true },
+        { key: "kalendar", label: "Kalendar", icon: "▢", soon: true },
+        { key: "tetapan", label: "Tetapan", icon: "⚙" },
+      ];
+
+      const MONTHS = { jan: 0, feb: 1, mac: 2, mar: 2, apr: 3, mei: 4, may: 4, jun: 5, jul: 6, ogo: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, dis: 11, dec: 11 };
+
+      /* ------------------------------------------------------------------ *
+       * Helpers
+       * ------------------------------------------------------------------ */
+      function callServer(name, ...args) {
+        return new Promise((resolve, reject) => {
+          if (!(window.google && google.script && google.script.run)) {
+            reject(new Error("Aplikasi ini perlu dibuka melalui Google Apps Script."));
+            return;
+          }
+          google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler((error) => reject(new Error(error.message || String(error))))
+            [name](...args);
+        });
+      }
+
+      function parseDate(value) {
+        if (!value) return null;
+        const text = String(value).trim();
+        let match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+        match = text.match(/^(\d{1,2})[-\s/]([A-Za-z]{3,}|\d{1,2})[-\s/](\d{4})/);
+        if (match) {
+          const month = MONTHS[match[2].slice(0, 3).toLowerCase()];
+          if (month !== undefined) return new Date(Number(match[3]), month, Number(match[1]));
+          if (!isNaN(Number(match[2]))) return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+        }
+        const parsed = new Date(text);
+        return isNaN(parsed.getTime()) ? null : parsed;
+      }
+
+      function parseProgress(value) {
+        if (value === undefined || value === null || value === "") return 0;
+        const number = parseFloat(String(value).replace("%", "").replace(",", "."));
+        if (isNaN(number)) return 0;
+        return Math.max(0, Math.min(100, Math.round(number)));
+      }
+
+      function isoToday() {
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function daysUntil(date) {
+        if (!date) return null;
+        return Math.round((date.getTime() - Date.now()) / 86400000);
+      }
+
+      function monthLabel(date) {
+        if (!date) return "";
+        return date.toLocaleDateString("ms-MY", { day: "2-digit", month: "short", year: "numeric" });
+      }
+
+      function legacyStatus(project) {
+        const progress = parseProgress(project.progress);
+        const actual = parseDate(project.actualDate);
+        const baseline = parseDate(project.baselineDate) || parseDate(project.finishDate);
+        if (progress >= 100 || actual) return "Siap";
+        const remaining = daysUntil(baseline);
+        if (remaining !== null && remaining < 0) return "Lewat";
+        if (progress < 35 || (remaining !== null && remaining <= 30)) return "Berisiko";
+        return "Mengikut jadual";
+      }
+
       const STATUS_STYLE = {
         Draft: "bg-slate-100 text-slate-600",
         Planned: "bg-indigo-50 text-indigo-700",
@@ -94,57 +159,86 @@
         Submitted: "bg-violet-50 text-violet-700",
         Accepted: "bg-emerald-50 text-emerald-700",
         Closed: "bg-slate-200 text-slate-600",
+        Legacy: "bg-slate-100 text-slate-600",
+        Siap: "bg-emerald-50 text-emerald-700",
+        "Mengikut jadual": "bg-blue-50 text-blue-700",
+        Berisiko: "bg-amber-50 text-amber-800",
+        Lewat: "bg-rose-50 text-rose-700",
       };
 
-      function callServer(name, ...args) {
-        return new Promise((resolve, reject) => {
-          if (!(window.google && google.script && google.script.run)) {
-            reject(
-              new Error(
-                "Aplikasi ini perlu dibuka melalui Google Apps Script.",
-              ),
-            );
-            return;
-          }
-          google.script.run
-            .withSuccessHandler(resolve)
-            .withFailureHandler((error) =>
-              reject(new Error(error.message || String(error))),
-            )
-            [name](...args);
+      function statusColour(status) {
+        if (status === "Siap") return "#16a679";
+        if (status === "Lewat") return "#d93e5b";
+        if (status === "Berisiko") return "#d98d13";
+        return "#2856d7";
+      }
+
+      function legacySummary(projects) {
+        const rows = projects.map((project) => ({
+          ...project,
+          progressValue: parseProgress(project.progress),
+          status: legacyStatus(project),
+          baseline: parseDate(project.baselineDate) || parseDate(project.finishDate),
+          actual: parseDate(project.actualDate),
+          start: parseDate(project.startDate),
+        }));
+        const total = rows.length;
+        const done = rows.filter((row) => row.status === "Siap").length;
+        const late = rows.filter((row) => row.status === "Lewat").length;
+        const risk = rows.filter((row) => row.status === "Berisiko").length;
+        const average = total ? Math.round(rows.reduce((sum, row) => sum + row.progressValue, 0) / total) : 0;
+        return { rows, total, done, late, risk, average };
+      }
+
+      function departmentProgress(rows) {
+        const map = {};
+        rows.forEach((row) => {
+          const name = row.department || "Tanpa jabatan";
+          if (!map[name]) map[name] = { name, total: 0, done: 0, sum: 0, late: 0 };
+          map[name].total += 1;
+          map[name].sum += row.progressValue;
+          if (row.status === "Siap") map[name].done += 1;
+          if (row.status === "Lewat") map[name].late += 1;
         });
+        return Object.values(map)
+          .map((entry) => ({ ...entry, progress: Math.round(entry.sum / entry.total) }))
+          .sort((a, b) => b.total - a.total);
       }
 
-      function isoToday() {
-        return new Date().toISOString().slice(0, 10);
-      }
-      function isDueSoon(task) {
-        const diff =
-          (new Date(task.dueDate + "T00:00:00") - new Date()) / 86400000;
-        return (
-          diff >= 0 &&
-          diff <= 7 &&
-          !["Closed", "Accepted"].includes(task.status)
-        );
-      }
-      function isOverdue(task) {
-        return (
-          task.dueDate &&
-          new Date(task.dueDate + "T23:59:59") < new Date() &&
-          !["Closed", "Accepted"].includes(task.status)
-        );
+      function quarterProgress(rows) {
+        const buckets = [1, 2, 3, 4].map((quarter) => ({ quarter: "Q" + quarter, total: 0, sum: 0, done: 0 }));
+        rows.forEach((row) => {
+          const date = row.baseline;
+          if (!date) return;
+          const index = Math.floor(date.getMonth() / 3);
+          buckets[index].total += 1;
+          buckets[index].sum += row.progressValue;
+          if (row.status === "Siap") buckets[index].done += 1;
+        });
+        return buckets.map((bucket) => ({
+          ...bucket,
+          progress: bucket.total ? Math.round(bucket.sum / bucket.total) : 0,
+        }));
       }
 
+      /* ------------------------------------------------------------------ *
+       * App
+       * ------------------------------------------------------------------ */
       function App() {
         const [data, setData] = useState(null);
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState("");
-        const [department, setDepartment] = useState("Semua Jabatan");
-        const [queue, setQueue] = useState("Semua");
-        const [selectedTask, setSelectedTask] = useState(null);
-        const [showTaskForm, setShowTaskForm] = useState(false);
-        const [showSetup, setShowSetup] = useState(false);
         const [busy, setBusy] = useState(false);
+        const [view, setView] = useState("ringkasan");
+        const [navOpen, setNavOpen] = useState(false);
+        const [department, setDepartment] = useState("Semua Jabatan");
+        const [selectedTask, setSelectedTask] = useState(null);
+        const [selectedInitiative, setSelectedInitiative] = useState(null);
+        const [selectedPerson, setSelectedPerson] = useState(null);
+        const [showTaskForm, setShowTaskForm] = useState(false);
+        const [showInitiativeForm, setShowInitiativeForm] = useState(false);
+        const [showPersonForm, setShowPersonForm] = useState(false);
+        const [showGuide, setShowGuide] = useState(false);
 
         const load = async () => {
           setLoading(true);
@@ -158,259 +252,116 @@
             setLoading(false);
           }
         };
-        useEffect(() => {
-          load();
-        }, []);
+        useEffect(() => { load(); }, []);
 
         const tables = data?.tables || {};
-        const tasks = tables.Tasks || [];
-        const initiatives = tables.Initiatives || [];
-        const people = (tables.People || []).filter((person) => person.active);
-        const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(
-          data?.user?.role,
-        );
-        const visibleTasks = useMemo(
-          () =>
-            tasks.filter((task) => {
-              if (
-                department !== "Semua Jabatan" &&
-                task.department !== department
-              )
-                return false;
-              if (queue === "Overdue") return isOverdue(task);
-              if (queue === "Due Soon") return isDueSoon(task);
-              if (queue === "Blocked") return task.status === "Blocked";
-              if (queue === "At Risk") return task.status === "At Risk";
-              if (queue === "Awaiting Approval")
-                return task.status === "Submitted";
-              if (queue === "Unassigned") return !task.assigneeEmail;
-              if (queue === "My Work")
-                return task.assigneeEmail === data?.user?.email;
-              return true;
-            }),
-          [tasks, department, queue, data],
-        );
+        const tasks = useMemo(() => (tables.Tasks || []).filter((task) => !task.archived), [tables.Tasks]);
+        const initiatives = useMemo(() => (tables.Initiatives || []).filter((item) => !item.archived), [tables.Initiatives]);
+        const milestones = useMemo(() => (tables.Milestones || []).filter((item) => !item.archived), [tables.Milestones]);
+        const people = useMemo(() => (tables.People || []).filter((person) => person.active !== false && String(person.active).toLowerCase() !== "false"), [tables.People]);
+        const legacy = useMemo(() => legacySummary(data?.legacyProjects || []), [data]);
+        const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(data?.user?.role);
 
-        const queueCounts = {
-          "My Work": tasks.filter(
-            (task) =>
-              task.assigneeEmail === data?.user?.email &&
-              !["Closed", "Accepted"].includes(task.status),
-          ).length,
-          Overdue: tasks.filter(isOverdue).length,
-          "Due Soon": tasks.filter(isDueSoon).length,
-          Blocked: tasks.filter((task) => task.status === "Blocked").length,
-          "At Risk": tasks.filter((task) => task.status === "At Risk").length,
-          "Awaiting Approval": tasks.filter(
-            (task) => task.status === "Submitted",
-          ).length,
-          Unassigned: tasks.filter((task) => !task.assigneeEmail).length,
-        };
-
-        const run = async (work) => {
+        const run = async (work, successMessage) => {
           setBusy(true);
           setError("");
           try {
             await work();
             await load();
+            if (successMessage) setToast(successMessage);
           } catch (err) {
             setError(err.message);
           } finally {
             setBusy(false);
           }
         };
+        const [toast, setToast] = useState("");
 
-        const transition = (task, status) => {
-          let details = {};
-          if (status === "Accepted") {
-            const closureEvidence = window.prompt(
-              "Masukkan pautan atau rujukan bukti penyiapan:",
-              task.closureEvidence || "",
-            );
-            const actualFinish = window.prompt(
-              "Tarikh sebenar siap (YYYY-MM-DD):",
-              task.actualFinish || isoToday(),
-            );
-            if (!closureEvidence || !actualFinish) return;
-            details = { closureEvidence, actualFinish };
-          }
-          run(async () => {
-            const result = await callServer(
-              "transitionTask",
-              task.taskId,
-              Number(task.version),
-              status,
-              details,
-            );
+        const transition = async (task, status, details) => {
+          await run(async () => {
+            const result = await callServer("transitionTask", task.taskId, Number(task.version), status, details || {});
             setSelectedTask(result.task);
-          });
+          }, "Status dikemas kini: " + status);
         };
 
-        const initialize = () =>
-          run(async () => {
-            await callServer("initializeExecutionWorkspace");
-            setShowSetup(false);
-          });
-        const migrate = () =>
-          run(async () => {
-            await callServer("migrateLegacyProjectsToInitiatives");
-          });
-
         if (loading) return <Loading />;
-        if (data?.bootstrapRequired)
-          return (
-            <SetupScreen onInitialize={initialize} busy={busy} error={error} />
-          );
+        if (data?.bootstrapRequired) return <SetupScreen onInitialize={() => run(() => callServer("initializeExecutionWorkspace"))} busy={busy} error={error} />;
         if (!data) return <ErrorScreen error={error} onRetry={load} />;
 
+        const shared = {
+          data, tasks, initiatives, milestones, people, legacy, busy, run,
+          department, setDepartment, canManage, setError,
+          openTask: setSelectedTask, openInitiative: setSelectedInitiative, openPerson: setSelectedPerson,
+          newTask: () => setShowTaskForm(true), newInitiative: () => setShowInitiativeForm(true), newPerson: () => setShowPersonForm(true),
+          transition,
+        };
+
         return (
-          <main className="min-h-screen bg-canvas font-sans">
-            <header className="border-b border-slate-200 bg-white">
-              <div className="mx-auto flex max-w-[1800px] items-center justify-between gap-4 px-5 py-4">
-                <div>
-                  <p className="font-mono text-[11px] font-medium tracking-[0.16em] text-cobalt">
-                    PPS EXECUTION WORKSPACE
-                  </p>
-                  <h1 className="mt-1 text-xl font-extrabold tracking-tight text-ink">
-                    Koordinasi Tindakan
-                  </h1>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="hidden text-right sm:block">
-                    <p className="text-sm font-bold">
-                      {data.user.displayName || data.user.email}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {data.user.role.replace("_", " ")}
-                    </p>
+          <div className="min-h-screen bg-canvas font-sans lg:flex">
+            <Sidebar view={view} onNavigate={(key) => {
+              setView(key);
+              setNavOpen(false);
+              setSelectedTask(null);
+              setSelectedInitiative(null);
+              setSelectedPerson(null);
+              setShowTaskForm(false);
+              setShowInitiativeForm(false);
+              setShowPersonForm(false);
+            }} user={data.user} open={navOpen} onClose={() => setNavOpen(false)} />
+            <div className="min-w-0 flex-1">
+              <Topbar
+                view={view}
+                user={data.user}
+                onMenu={() => setNavOpen(true)}
+                onGuide={() => setShowGuide(true)}
+                onReload={load}
+                busy={busy}
+              />
+              <main className="mx-auto max-w-[1500px] px-4 py-5 sm:px-6">
+                {error && (
+                  <div role="alert" className="mb-4 flex items-start justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                    <span>{error}</span>
+                    <button className="font-bold underline" onClick={() => setError("")}>Tutup</button>
                   </div>
-                  <div className="grid h-10 w-10 place-items-center rounded-full bg-ink text-sm font-bold text-white">
-                    {(data.user.displayName || data.user.email)
-                      .slice(0, 1)
-                      .toUpperCase()}
+                )}
+                {toast && (
+                  <div role="status" className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                    <span>{toast}</span>
+                    <button className="font-bold underline" onClick={() => setToast("")}>Tutup</button>
                   </div>
-                </div>
-              </div>
-            </header>
+                )}
 
-            <div className="mx-auto max-w-[1800px] px-5 py-6">
-              {error && (
-                <div
-                  role="alert"
-                  className="mb-5 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-                >
-                  <span>{error}</span>
-                  <button
-                    className="font-bold underline"
-                    onClick={() => setError("")}
-                  >
-                    Tutup
-                  </button>
-                </div>
-              )}
-              <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-                {Object.entries(queueCounts).map(([name, count]) => (
-                  <button
-                    key={name}
-                    onClick={() => setQueue(queue === name ? "Semua" : name)}
-                    className={
-                      "rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-sm " +
-                      (queue === name
-                        ? "border-cobalt bg-cobalt text-white"
-                        : "border-slate-200 bg-white")
-                    }
-                  >
-                    <p className="text-xs font-semibold opacity-75">{name}</p>
-                    <p className="mt-1 text-2xl font-extrabold">{count}</p>
-                  </button>
-                ))}
-              </section>
-
-              <section className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
-                <div
-                  className="flex flex-wrap gap-2"
-                  aria-label="Pilih jabatan"
-                >
-                  {["Semua Jabatan", ...DEPARTMENTS].map((name) => (
-                    <button
-                      key={name}
-                      onClick={() => setDepartment(name)}
-                      className={
-                        "rounded-full px-4 py-2 text-sm font-bold transition " +
-                        (department === name
-                          ? "bg-ink text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200")
-                      }
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  {data.user.role === "PPS_ADMIN" && (
-                    <button
-                      onClick={migrate}
-                      disabled={busy}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
-                    >
-                      Migrasi Projek Lama
-                    </button>
-                  )}
-                  {canManage && (
-                    <button
-                      onClick={() => setShowTaskForm(true)}
-                      className="rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
-                    >
-                      + Tugas Baharu
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              <div className="mb-4 flex items-baseline justify-between">
-                <div>
-                  <h2 className="text-lg font-extrabold text-ink">
-                    {queue === "Semua" ? department : queue}
-                  </h2>
-                  <p className="text-sm text-slate-500">
-                    {visibleTasks.length} tugasan dalam paparan ini
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowSetup(true)}
-                  className="text-sm font-bold text-cobalt underline"
-                >
-                  Panduan setup
-                </button>
-              </div>
-              <section
-                className="kanban-scroll flex gap-4 overflow-x-auto pb-5"
-                aria-label="Papan Kanban tugasan"
-              >
-                {STATUSES.map((status) => (
-                  <KanbanColumn
-                    key={status}
-                    status={status}
-                    tasks={visibleTasks.filter(
-                      (task) => task.status === status,
-                    )}
-                    onSelect={setSelectedTask}
-                    onTransition={transition}
-                    canManage={canManage}
-                    busy={busy}
-                  />
-                ))}
-              </section>
+                {view === "ringkasan" && <Overview {...shared} />}
+                {view === "projek" && <Projects {...shared} />}
+                {view === "tetapan" && <Settings {...shared} />}
+                {["timeline", "pencapaian", "kalendar"].includes(view) && <ComingSoon view={view} onBack={() => setView("ringkasan")} />}
+              </main>
             </div>
 
             {selectedTask && (
-              <TaskDrawer
-                task={selectedTask}
-                initiatives={initiatives}
-                onClose={() => setSelectedTask(null)}
-                onTransition={transition}
+              <TaskDrawer task={selectedTask} initiatives={initiatives} people={people} onClose={() => setSelectedTask(null)} onTransition={transition} canManage={canManage} busy={busy} />
+            )}
+            {selectedInitiative && (
+              <InitiativeDrawer
+                initiative={selectedInitiative}
+                tasks={tasks.filter((task) => task.initiativeId === selectedInitiative.initiativeId)}
+                milestones={milestones.filter((item) => item.initiativeId === selectedInitiative.initiativeId)}
+                people={people}
                 canManage={canManage}
                 busy={busy}
+                onClose={() => setSelectedInitiative(null)}
+                onSave={(payload) => run(() => callServer("updateInitiative", payload), "Inisiatif dikemas kini").then(() => setSelectedInitiative(null))}
+                onAddTask={() => { setSelectedInitiative(null); setShowTaskForm(true); }}
+                onOpenTask={(task) => { setSelectedInitiative(null); setSelectedTask(task); }}
+              />
+            )}
+            {selectedPerson && (
+              <PersonDrawer
+                person={selectedPerson}
+                busy={busy}
+                canManage={data.user.role === "PPS_ADMIN"}
+                onClose={() => setSelectedPerson(null)}
+                onSave={(payload) => run(() => callServer("updatePerson", payload), "Rekod pengguna dikemas kini").then(() => setSelectedPerson(null))}
               />
             )}
             {showTaskForm && (
@@ -418,18 +369,898 @@
                 initiatives={initiatives}
                 people={people}
                 user={data.user}
-                onClose={() => setShowTaskForm(false)}
-                onSubmit={(task) =>
-                  run(async () => {
-                    await callServer("createTask", task);
-                    setShowTaskForm(false);
-                  })
-                }
                 busy={busy}
+                onClose={() => setShowTaskForm(false)}
+                onSubmit={(task) => run(() => callServer("createTask", task), "Draf tugasan dicipta").then(() => setShowTaskForm(false))}
               />
             )}
-            {showSetup && <GuideModal onClose={() => setShowSetup(false)} />}
-          </main>
+            {showInitiativeForm && (
+              <InitiativeForm
+                people={people}
+                user={data.user}
+                busy={busy}
+                onClose={() => setShowInitiativeForm(false)}
+                onSubmit={(payload) => run(() => callServer("createInitiative", payload), "Inisiatif dicipta").then(() => setShowInitiativeForm(false))}
+              />
+            )}
+            {showPersonForm && (
+              <PersonForm
+                busy={busy}
+                onClose={() => setShowPersonForm(false)}
+                onSubmit={(payload) => run(() => callServer("createPerson", payload), "Pengguna ditambah").then(() => setShowPersonForm(false))}
+              />
+            )}
+            {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
+          </div>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Shell
+       * ------------------------------------------------------------------ */
+      function Sidebar({ view, onNavigate, user, open, onClose }) {
+        const content = (
+          <div className="flex h-full w-60 flex-none flex-col border-r border-slate-200 bg-white">
+            <div className="flex items-center gap-3 px-5 py-5">
+              <div className="grid h-9 w-9 place-items-center rounded-xl bg-cobalt text-sm font-extrabold text-white">P</div>
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-cobalt">PPS GGN</p>
+                <p className="truncate text-sm font-extrabold leading-tight">Pelan Taktikal</p>
+              </div>
+            </div>
+            <nav className="flex-1 space-y-1 px-3" aria-label="Navigasi utama">
+              {NAV.map((item) => (
+                <button
+                  key={item.key}
+                  onClick={() => onNavigate(item.key)}
+                  aria-current={view === item.key ? "page" : undefined}
+                  className={
+                    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition " +
+                    (view === item.key ? "bg-blue-50 text-cobalt" : "text-slate-600 hover:bg-slate-100 hover:text-ink")
+                  }
+                >
+                  <span aria-hidden="true" className="w-4 text-center opacity-70">{item.icon}</span>
+                  <span className="flex-1 text-left">{item.label}</span>
+                  {item.soon && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">Fasa 2</span>}
+                </button>
+              ))}
+            </nav>
+            <div className="border-t border-slate-200 px-4 py-4">
+              <p className="truncate text-xs font-bold">{user.displayName || user.email}</p>
+              <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
+            </div>
+          </div>
+        );
+        return (
+          <>
+            <div className="hidden lg:block">{content}</div>
+            {open && (
+              <div className="fixed inset-0 z-40 flex lg:hidden">
+                <div className="absolute inset-0 bg-ink/40" onClick={onClose} aria-hidden="true" />
+                <div className="relative">{content}</div>
+              </div>
+            )}
+          </>
+        );
+      }
+
+      function Topbar({ view, user, onMenu, onGuide, onReload, busy }) {
+        const title = {
+          ringkasan: ["Ringkasan Pencapaian", "Gambaran suku semasa merentas unit"],
+          projek: ["Projek & Skop", "Projek legasi, inisiatif dan tugasan"],
+          tetapan: ["Tetapan", "Pengguna, peranan dan panduan"],
+          timeline: ["Timeline", "Fasa 2"],
+          pencapaian: ["Pencapaian", "Fasa 2"],
+          kalendar: ["Kalendar", "Fasa 2"],
+        }[view] || ["Ruang Kerja", ""];
+        return (
+          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+            <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <button onClick={onMenu} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-bold lg:hidden" aria-label="Buka menu">☰</button>
+                <div className="min-w-0">
+                  <h1 className="truncate text-lg font-extrabold tracking-tight">{title[0]}</h1>
+                  <p className="truncate text-xs text-slate-500">{title[1]}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => window.print()} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Cetak</button>
+                <button onClick={onGuide} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Panduan</button>
+                <button onClick={onReload} disabled={busy} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  {busy ? "Menyegarkan..." : "Muat semula"}
+                </button>
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-cobalt/10 text-xs font-extrabold text-cobalt" title={user.email}>
+                  {(user.displayName || user.email).slice(0, 1).toUpperCase()}
+                </div>
+              </div>
+            </div>
+          </header>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Ringkasan
+       * ------------------------------------------------------------------ */
+      function Overview({ data, legacy, tasks, initiatives, department, setDepartment, canManage, newInitiative }) {
+        const rows = department === "Semua Jabatan" ? legacy.rows : legacy.rows.filter((row) => row.department === department);
+        const summary = useMemo(() => legacySummary(rows.map((row) => ({ ...row, progress: row.progressValue }))), [rows]);
+        const units = departmentProgress(rows);
+        const quarters = quarterProgress(rows);
+        const activeTasks = tasks.filter((task) => !["Closed", "Accepted"].includes(task.status)).length;
+        const attention = rows
+          .filter((row) => row.status !== "Siap")
+          .sort((a, b) => {
+            const rank = { Lewat: 0, Berisiko: 1, "Mengikut jadual": 2 };
+            return rank[a.status] - rank[b.status] || a.progressValue - b.progressValue;
+          })
+          .slice(0, 6);
+
+        return (
+          <div className="space-y-5">
+            <section className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2" aria-label="Pilih jabatan">
+                {["Semua Jabatan", ...DEPARTMENTS].map((name) => (
+                  <button
+                    key={name}
+                    onClick={() => setDepartment(name)}
+                    className={"rounded-full px-3.5 py-1.5 text-xs font-bold transition " + (department === name ? "bg-ink text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              {canManage && (
+                <button onClick={newInitiative} className="rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-700">
+                  + Inisiatif
+                </button>
+              )}
+            </section>
+
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard label="Projek legasi" value={summary.total} hint={summary.done + " siap"} />
+              <StatCard label="Kemajuan purata" value={summary.average + "%"} hint="Sasaran 100%" tone={summary.average >= 70 ? "mint" : summary.average >= 40 ? "cobalt" : "amber"} bar={summary.average} />
+              <StatCard label="Lewat" value={summary.late} hint={summary.risk + " berisiko"} tone={summary.late ? "rose" : "mint"} />
+              <StatCard label="Tugasan aktif" value={activeTasks} hint={initiatives.length + " inisiatif"} />
+            </section>
+
+            <section className="grid gap-4 xl:grid-cols-3">
+              <Card className="xl:col-span-2" title="Kemajuan mengikut unit" action={<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{rows.length} projek</span>}>
+                {units.length === 0 && <Empty text="Tiada projek dalam paparan ini." />}
+                <div className="space-y-4">
+                  {units.map((unit) => (
+                    <div key={unit.name}>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="text-sm font-bold">{unit.name}</p>
+                        <p className="text-xs text-slate-500">{unit.done}/{unit.total} siap · {unit.late} lewat</p>
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-3">
+                        <Progress value={unit.progress} tone={unit.progress >= 70 ? "mint" : unit.progress >= 40 ? "cobalt" : "amber"} />
+                        <span className="w-10 text-right font-mono text-xs font-bold">{unit.progress}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {rows.length > 0 && (
+                  <div className="mt-5 border-t border-slate-100 pt-4">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pecahan status</p>
+                    <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      {["Siap", "Mengikut jadual", "Berisiko", "Lewat"].map((status) => {
+                        const count = rows.filter((row) => row.status === status).length;
+                        if (!count) return null;
+                        return <span key={status} title={status + ": " + count} style={{ width: (count / rows.length) * 100 + "%", background: statusColour(status) }} />;
+                      })}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                      {["Siap", "Mengikut jadual", "Berisiko", "Lewat"].map((status) => {
+                        const count = rows.filter((row) => row.status === status).length;
+                        return (
+                          <span key={status} className="flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full" style={{ background: statusColour(status) }} />
+                            {status} <span className="font-bold">{count}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </Card>
+
+              <Card title="Perjalanan sukuan" action={<span className="text-[11px] text-slate-500">Tarikh asal siap</span>}>
+                <div className="grid grid-cols-2 gap-3">
+                  {quarters.map((quarter) => (
+                    <div key={quarter.quarter} className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{quarter.quarter}</p>
+                      <p className="mt-1 text-2xl font-extrabold">{quarter.progress}%</p>
+                      <p className="text-[11px] text-slate-500">{quarter.total} projek · {quarter.done} siap</p>
+                      <div className="mt-2"><Progress value={quarter.progress} tone={quarter.progress >= 70 ? "mint" : quarter.progress >= 40 ? "cobalt" : "amber"} /></div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-[11px] leading-5 text-slate-500">Kemajuan purata projek yang dijadualkan siap pada setiap suku, berdasarkan lajur Tarikh Asal.</p>
+              </Card>
+            </section>
+
+            <Card title="Projek perlu perhatian" action={<span className="text-xs text-slate-500">{summary.late + summary.risk} memerlukan tindakan</span>}>
+              {attention.length === 0 ? (
+                <Empty text="Tiada projek berisiko dalam paparan ini." />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-left text-sm">
+                    <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                      <tr className="border-b border-slate-200">
+                        <th className="py-2 pr-3 font-bold">Projek</th>
+                        <th className="px-3 py-2 font-bold">Unit</th>
+                        <th className="w-40 px-3 py-2 font-bold">Kemajuan</th>
+                        <th className="px-3 py-2 font-bold">Tarikh asal</th>
+                        <th className="px-3 py-2 font-bold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {attention.map((row) => (
+                        <tr key={row.sourceId} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 pr-3">
+                            <p className="font-bold leading-tight">{row.title}</p>
+                            <p className="font-mono text-[10px] text-slate-400">{row.sourceId}</p>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">{row.department}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <Progress value={row.progressValue} tone={row.progressValue >= 70 ? "mint" : row.progressValue >= 40 ? "cobalt" : "amber"} />
+                              <span className="w-9 text-right font-mono text-[11px] font-bold">{row.progressValue}%</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">{monthLabel(row.baseline) || "—"}</td>
+                          <td className="px-3 py-2.5"><Chip status={row.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Projek & Skop
+       * ------------------------------------------------------------------ */
+      function Projects({ legacy, initiatives, tasks, department, setDepartment, canManage, newInitiative, newTask, openInitiative, openTask }) {
+        const [tab, setTab] = useState("legasi");
+        const [query, setQuery] = useState("");
+        const rows = department === "Semua Jabatan" ? legacy.rows : legacy.rows.filter((row) => row.department === department);
+        const needle = query.trim().toLowerCase();
+        const filteredLegacy = rows.filter((row) => !needle || String(row.title).toLowerCase().includes(needle) || String(row.department).toLowerCase().includes(needle));
+        const filteredInitiatives = initiatives.filter((item) => {
+          if (department !== "Semua Jabatan" && item.department !== department) return false;
+          return !needle || String(item.title).toLowerCase().includes(needle);
+        });
+
+        return (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center gap-3">
+              <div className="flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+                {[
+                  { key: "legasi", label: "Projek legasi", count: rows.length },
+                  { key: "inisiatif", label: "Inisiatif", count: initiatives.length },
+                  { key: "tugasan", label: "Tugasan", count: tasks.length },
+                ].map((item) => (
+                  <button
+                    key={item.key}
+                    onClick={() => setTab(item.key)}
+                    className={"rounded-md px-3 py-1.5 text-xs font-bold transition " + (tab === item.key ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}
+                  >
+                    {item.label} <span className="opacity-60">{item.count}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-1 flex-wrap items-center gap-2">
+                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari projek atau inisiatif" className="field max-w-xs" aria-label="Cari" />
+                <select value={department} onChange={(event) => setDepartment(event.target.value)} className="field max-w-[220px]" aria-label="Tapis jabatan">
+                  {["Semua Jabatan", ...DEPARTMENTS].map((name) => <option key={name}>{name}</option>)}
+                </select>
+              </div>
+              {canManage && (
+                <div className="flex gap-2">
+                  <button onClick={newInitiative} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">+ Inisiatif</button>
+                  <button onClick={newTask} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white">+ Tugasan</button>
+                </div>
+              )}
+            </section>
+
+            {tab === "legasi" && <LegacyTable rows={filteredLegacy} />}
+            {tab === "inisiatif" && <InitiativeList rows={filteredInitiatives} onOpen={openInitiative} canManage={canManage} />}
+            {tab === "tugasan" && <TaskBoard tasks={tasks} onOpen={openTask} empty="Belum ada tugasan. Tambah tugasan atau gunakan tab Inisiatif." />}
+          </div>
+        );
+      }
+
+      function LegacyTable({ rows }) {
+        if (!rows.length) return <Empty text="Tiada projek legasi dalam paparan ini." />;
+        return (
+          <Card title="Projek legasi" action={<span className="text-[11px] text-slate-500">Sumber: Status Projek PPS (baca sahaja)</span>}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-left text-sm">
+                <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-slate-200">
+                    <th className="py-2 pr-3 font-bold">Projek</th>
+                    <th className="px-3 py-2 font-bold">Unit</th>
+                    <th className="w-44 px-3 py-2 font-bold">Kemajuan</th>
+                    <th className="px-3 py-2 font-bold">Tarikh asal</th>
+                    <th className="px-3 py-2 font-bold">Siap sebenar</th>
+                    <th className="px-3 py-2 font-bold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((row) => (
+                    <tr key={row.sourceId} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 pr-3">
+                        <p className="font-bold leading-tight">{row.title}</p>
+                        {row.notes && <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{row.notes}</p>}
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-slate-600">{row.department}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <Progress value={row.progressValue} tone={row.progressValue >= 70 ? "mint" : row.progressValue >= 40 ? "cobalt" : "amber"} />
+                          <span className="w-9 text-right font-mono text-[11px] font-bold">{row.progressValue}%</span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-slate-600">{monthLabel(row.baseline) || "—"}</td>
+                      <td className="px-3 py-2.5 text-xs text-slate-600">{monthLabel(row.actual) || "—"}</td>
+                      <td className="px-3 py-2.5"><Chip status={row.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      }
+
+      function InitiativeList({ rows, onOpen, canManage }) {
+        if (!rows.length) return <Empty text="Tiada inisiatif dalam paparan ini." />;
+        return (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {rows.map((item) => (
+              <button key={item.initiativeId} onClick={() => onOpen(item)} className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">{item.department}</span>
+                  <Chip status={item.status || "Draft"} />
+                </div>
+                <p className="mt-2.5 text-sm font-extrabold leading-snug">{item.title}</p>
+                <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-slate-500">{item.description || "Tiada keterangan."}</p>
+                <p className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500">{item.ownerEmail || "Belum ada pemilik"}</p>
+              </button>
+            ))}
+          </div>
+        );
+      }
+
+      function TaskBoard({ tasks, onOpen, empty }) {
+        if (!tasks.length) return <Empty text={empty} />;
+        return (
+          <section className="kanban-scroll flex gap-3 overflow-x-auto pb-4" aria-label="Papan tugasan">
+            {TASK_STATUSES.map((status) => {
+              const column = tasks.filter((task) => task.status === status);
+              return (
+                <div key={status} className="w-[260px] flex-none rounded-2xl border border-slate-200 bg-white/70 p-2.5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <Chip status={status} />
+                    <span className="font-mono text-[11px] text-slate-400">{column.length}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {column.map((task) => (
+                      <button key={task.taskId} onClick={() => onOpen(task)} className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-left transition hover:border-blue-300 hover:shadow-sm">
+                        <p className="text-[13px] font-bold leading-snug">{task.title}</p>
+                        <p className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500">
+                          <span>{task.dueDate || "Tiada tarikh"}</span>
+                          <span className="max-w-[120px] truncate">{task.assigneeEmail || "Belum ditugaskan"}</span>
+                        </p>
+                      </button>
+                    ))}
+                    {!column.length && <p className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-[10px] text-slate-400">Tiada tugasan</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Tetapan
+       * ------------------------------------------------------------------ */
+      function Settings({ people, legacy, initiatives, tasks, canManage, data, newPerson, openPerson, run, busy, newInitiative }) {
+        return (
+          <div className="space-y-4">
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard label="Pengguna aktif" value={people.length} hint="Rekod People" />
+              <StatCard label="Inisiatif" value={initiatives.length} hint="Termasuk legasi" />
+              <StatCard label="Tugasan" value={tasks.length} hint="Semua status" />
+              <StatCard label="Projek legasi" value={legacy.total} hint="Status Projek PPS" />
+            </section>
+
+            <Card
+              title="Pengguna dan peranan"
+              action={data.user.role === "PPS_ADMIN" && (
+                <button onClick={newPerson} className="rounded-lg bg-cobalt px-3 py-1.5 text-xs font-bold text-white">+ Pengguna</button>
+              )}
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr className="border-b border-slate-200">
+                      <th className="py-2 pr-3 font-bold">Nama</th>
+                      <th className="px-3 py-2 font-bold">E-mel</th>
+                      <th className="px-3 py-2 font-bold">Peranan</th>
+                      <th className="px-3 py-2 font-bold">Jabatan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {people.map((person) => (
+                      <tr key={person.personId} className={"hover:bg-slate-50/70 " + (data.user.role === "PPS_ADMIN" ? "cursor-pointer" : "")} onClick={() => data.user.role === "PPS_ADMIN" && openPerson(person)}>
+                        <td className="py-2.5 pr-3 font-bold">{person.displayName || "—"}</td>
+                        <td className="px-3 py-2.5 text-xs text-slate-600">{person.email}</td>
+                        <td className="px-3 py-2.5"><span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">{ROLE_LABEL[person.role] || person.role}</span></td>
+                        <td className="px-3 py-2.5 text-xs text-slate-600">{person.department || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {data.user.role !== "PPS_ADMIN" && <p className="mt-3 text-[11px] text-slate-500">Hanya PPS Admin boleh menambah atau mengubah rekod pengguna.</p>}
+            </Card>
+
+            {data.user.role === "PPS_ADMIN" && (
+              <Card title="Tindakan pentadbir">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    disabled={busy}
+                    onClick={() => run(() => callServer("migrateLegacyProjectsToInitiatives"), "Migrasi selesai")}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Migrasi projek lama → inisiatif
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">Migrasi tidak mengubah sheet Status Projek PPS; ia menyalin projek yang sah sebagai inisiatif baharu.</p>
+              </Card>
+            )}
+          </div>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Drawers and forms
+       * ------------------------------------------------------------------ */
+      function TaskDrawer({ task, initiatives, people, onClose, onTransition, canManage, busy }) {
+        const initiative = initiatives.find((item) => item.initiativeId === task.initiativeId);
+        const [evidence, setEvidence] = useState(task.closureEvidence || "");
+        const [actualFinish, setActualFinish] = useState(task.actualFinish || isoToday());
+        const needsEvidence = NEXT[task.status].includes("Accepted");
+        return (
+          <Drawer title="Butiran tugasan" onClose={onClose}>
+            <div className="flex items-center gap-2">
+              <Chip status={task.status} />
+              <span className="font-mono text-[10px] text-slate-400">{task.taskId}</span>
+            </div>
+            <h2 className="mt-2 text-xl font-extrabold leading-snug">{task.title}</h2>
+            <dl className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
+              <Detail label="Inisiatif" value={initiative?.title || task.initiativeId || "—"} />
+              <Detail label="Jabatan" value={task.department} />
+              <Detail label="Pemilik akauntabel" value={task.accountableOwnerEmail} />
+              <Detail label="Pelaksana" value={task.assigneeEmail} />
+              <Detail label="Tarikh akhir" value={task.dueDate} />
+              <Detail label="Unjuran siap" value={task.forecastFinish} />
+              <Detail label="Baseline asal" value={task.originalBaselineFinish || task.baselineFinish} />
+              <Detail label="Siap sebenar" value={task.actualFinish} />
+            </dl>
+            <section className="mt-6">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Keterangan</h3>
+              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description || "Tiada keterangan."}</p>
+            </section>
+            {canManage && needsEvidence && (
+              <section className="mt-5 rounded-xl bg-slate-50 p-4">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Bukti penutupan</h3>
+                <input value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="Pautan atau rujukan bukti" className="field mt-2" />
+                <input type="date" value={actualFinish} onChange={(event) => setActualFinish(event.target.value)} className="field mt-2" aria-label="Tarikh siap sebenar" />
+                <p className="mt-1.5 text-[11px] text-slate-500">Diperlukan sebelum tugasan boleh diterima.</p>
+              </section>
+            )}
+            {canManage && NEXT[task.status].length > 0 && (
+              <section className="mt-6">
+                <h3 className="text-sm font-bold">Tindakan seterusnya</h3>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {NEXT[task.status].map((status) => (
+                    <button
+                      key={status}
+                      disabled={busy}
+                      onClick={() => onTransition(task, status, { closureEvidence: evidence, actualFinish })}
+                      className={"rounded-lg px-3 py-2 text-xs font-bold text-white disabled:opacity-50 " + (status === "Accepted" ? "bg-mint" : "bg-ink")}
+                    >
+                      → {status}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </Drawer>
+        );
+      }
+
+      function InitiativeDrawer({ initiative, tasks, milestones, people, canManage, busy, onClose, onSave, onAddTask, onOpenTask }) {
+        const [form, setForm] = useState({
+          title: initiative.title || "",
+          description: initiative.description || "",
+          department: initiative.department || DEPARTMENTS[0],
+          ownerEmail: initiative.ownerEmail || "",
+          status: initiative.status || "Draft",
+        });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        const dirty = form.title !== (initiative.title || "") || form.description !== (initiative.description || "") || form.department !== (initiative.department || "") || form.status !== (initiative.status || "") || form.ownerEmail !== (initiative.ownerEmail || "");
+        return (
+          <Drawer title="Butiran inisiatif" onClose={onClose}>
+            <p className="font-mono text-[10px] uppercase tracking-widest text-slate-400">{initiative.initiativeId}</p>
+            {canManage ? (
+              <div className="mt-3 space-y-3">
+                <Field label="Tajuk"><input value={form.title} onChange={(event) => set("title", event.target.value)} className="field" /></Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Jabatan">
+                    <select value={form.department} onChange={(event) => set("department", event.target.value)} className="field">
+                      {DEPARTMENTS.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Status">
+                    <select value={form.status} onChange={(event) => set("status", event.target.value)} className="field">
+                      {INITIATIVE_STATUSES.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Pemilik">
+                  <select value={form.ownerEmail} onChange={(event) => set("ownerEmail", event.target.value)} className="field">
+                    <option value="">Belum ditetapkan</option>
+                    {people.map((person) => <option key={person.personId} value={person.email}>{person.displayName || person.email}</option>)}
+                  </select>
+                </Field>
+                <Field label="Keterangan"><textarea rows="4" value={form.description} onChange={(event) => set("description", event.target.value)} className="field" /></Field>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500">Versi {initiative.version}</p>
+                  <div className="flex gap-2">
+                    <button onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                    <button
+                      disabled={busy || !dirty}
+                      onClick={() => onSave({ initiativeId: initiative.initiativeId, version: Number(initiative.version), ...form })}
+                      className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {busy ? "Menyimpan..." : "Simpan"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <h2 className="mt-2 text-xl font-extrabold">{initiative.title}</h2>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{initiative.description || "Tiada keterangan."}</p>
+              </>
+            )}
+
+            <section className="mt-6">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold">Tugasan ({tasks.length})</h3>
+                {canManage && <button onClick={onAddTask} className="text-xs font-bold text-cobalt underline">+ Tugasan</button>}
+              </div>
+              <ul className="mt-2 space-y-2">
+                {tasks.map((task) => (
+                  <li key={task.taskId}>
+                    <button onClick={() => onOpenTask(task)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold">{task.title}</span>
+                        <Chip status={task.status} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!tasks.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-400">Tiada tugasan untuk inisiatif ini.</li>}
+              </ul>
+            </section>
+
+            <section className="mt-5">
+              <h3 className="text-sm font-bold">Milestone ({milestones.length})</h3>
+              <ul className="mt-2 space-y-1.5">
+                {milestones.map((item) => (
+                  <li key={item.milestoneId} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                    <span className="truncate font-bold">{item.title}</span>
+                    <span className="text-slate-500">{item.forecastFinish || item.baselineFinish || "—"}</span>
+                  </li>
+                ))}
+                {!milestones.length && <li className="text-[11px] text-slate-400">Belum ada milestone.</li>}
+              </ul>
+            </section>
+          </Drawer>
+        );
+      }
+
+      function PersonDrawer({ person, busy, canManage, onClose, onSave }) {
+        const [form, setForm] = useState({
+          displayName: person.displayName || "",
+          role: person.role || "STAFF",
+          department: person.department || DEPARTMENTS[0],
+          active: String(person.active).toLowerCase() !== "false",
+        });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        return (
+          <Drawer title="Rekod pengguna" onClose={onClose}>
+            <p className="text-sm font-bold">{person.email}</p>
+            <p className="font-mono text-[10px] text-slate-400">{person.personId}</p>
+            <div className="mt-4 space-y-3">
+              <Field label="Nama paparan"><input value={form.displayName} onChange={(event) => set("displayName", event.target.value)} className="field" disabled={!canManage} /></Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Peranan">
+                  <select value={form.role} onChange={(event) => set("role", event.target.value)} className="field" disabled={!canManage}>
+                    {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+                  </select>
+                </Field>
+                <Field label="Jabatan">
+                  <select value={form.department} onChange={(event) => set("department", event.target.value)} className="field" disabled={!canManage}>
+                    {DEPARTMENTS.map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                <input type="checkbox" checked={form.active} onChange={(event) => set("active", event.target.checked)} disabled={!canManage} />
+                Akaun aktif
+              </label>
+            </div>
+            {canManage && (
+              <div className="mt-5 flex justify-end gap-2">
+                <button onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                <button
+                  disabled={busy}
+                  onClick={() => onSave({ personId: person.personId, version: Number(person.version), email: person.email, ...form })}
+                  className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {busy ? "Menyimpan..." : "Simpan"}
+                </button>
+              </div>
+            )}
+          </Drawer>
+        );
+      }
+
+      function TaskForm({ initiatives, people, user, onClose, onSubmit, busy }) {
+        const [form, setForm] = useState({
+          title: "", description: "", initiativeId: initiatives[0]?.initiativeId || "", department: user.department || DEPARTMENTS[0],
+          accountableOwnerEmail: user.email, assigneeEmail: user.email, dueDate: "", baselineFinish: "", forecastFinish: "",
+        });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        return (
+          <Modal title="Tambah tugasan" eyebrow="Tugasan baharu" onClose={onClose}>
+            <form onSubmit={(event) => { event.preventDefault(); onSubmit(form); }} className="space-y-3">
+              <Field label="Tajuk" required><input required value={form.title} onChange={(event) => set("title", event.target.value)} className="field" /></Field>
+              <Field label="Inisiatif" required>
+                <select required value={form.initiativeId} onChange={(event) => {
+                  const initiative = initiatives.find((item) => item.initiativeId === event.target.value);
+                  setForm((current) => ({ ...current, initiativeId: event.target.value, department: initiative?.department || current.department }));
+                }} className="field">
+                  <option value="">Pilih inisiatif</option>
+                  {initiatives.map((item) => <option key={item.initiativeId} value={item.initiativeId}>{item.title}</option>)}
+                </select>
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Jabatan" required>
+                  <select value={form.department} onChange={(event) => set("department", event.target.value)} className="field">
+                    {DEPARTMENTS.map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Tarikh akhir" required><input type="date" required value={form.dueDate} onChange={(event) => set("dueDate", event.target.value)} className="field" /></Field>
+                <Field label="Pelaksana" required>
+                  <select value={form.assigneeEmail} onChange={(event) => set("assigneeEmail", event.target.value)} className="field">
+                    {people.map((person) => <option key={person.personId} value={person.email}>{person.displayName || person.email}</option>)}
+                  </select>
+                </Field>
+                <Field label="Pemilik akauntabel" required>
+                  <select value={form.accountableOwnerEmail} onChange={(event) => set("accountableOwnerEmail", event.target.value)} className="field">
+                    {people.map((person) => <option key={person.personId} value={person.email}>{person.displayName || person.email}</option>)}
+                  </select>
+                </Field>
+                <Field label="Baseline siap" required><input type="date" required value={form.baselineFinish} onChange={(event) => set("baselineFinish", event.target.value)} className="field" /></Field>
+                <Field label="Unjuran siap" required><input type="date" required value={form.forecastFinish} onChange={(event) => set("forecastFinish", event.target.value)} className="field" /></Field>
+              </div>
+              <Field label="Keterangan"><textarea rows="3" value={form.description} onChange={(event) => set("description", event.target.value)} className="field" /></Field>
+              <FormActions onClose={onClose} busy={busy} label="Cipta draf" />
+            </form>
+          </Modal>
+        );
+      }
+
+      function InitiativeForm({ people, user, onClose, onSubmit, busy }) {
+        const [form, setForm] = useState({ title: "", description: "", department: user.department || DEPARTMENTS[0], ownerEmail: user.email, status: "Draft" });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        return (
+          <Modal title="Tambah inisiatif" eyebrow="Skop baharu" onClose={onClose}>
+            <form onSubmit={(event) => { event.preventDefault(); onSubmit(form); }} className="space-y-3">
+              <Field label="Tajuk" required><input required value={form.title} onChange={(event) => set("title", event.target.value)} className="field" /></Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Jabatan" required>
+                  <select value={form.department} onChange={(event) => set("department", event.target.value)} className="field">
+                    {DEPARTMENTS.map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Status">
+                  <select value={form.status} onChange={(event) => set("status", event.target.value)} className="field">
+                    {INITIATIVE_STATUSES.filter((name) => name !== "Legacy").map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <Field label="Pemilik">
+                <select value={form.ownerEmail} onChange={(event) => set("ownerEmail", event.target.value)} className="field">
+                  <option value="">Belum ditetapkan</option>
+                  {people.map((person) => <option key={person.personId} value={person.email}>{person.displayName || person.email}</option>)}
+                </select>
+              </Field>
+              <Field label="Keterangan"><textarea rows="3" value={form.description} onChange={(event) => set("description", event.target.value)} className="field" /></Field>
+              <FormActions onClose={onClose} busy={busy} label="Cipta inisiatif" />
+            </form>
+          </Modal>
+        );
+      }
+
+      function PersonForm({ onClose, onSubmit, busy }) {
+        const [form, setForm] = useState({ email: "", displayName: "", role: "STAFF", department: DEPARTMENTS[0], active: true });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        return (
+          <Modal title="Tambah pengguna" eyebrow="Akses" onClose={onClose}>
+            <form onSubmit={(event) => { event.preventDefault(); onSubmit(form); }} className="space-y-3">
+              <Field label="E-mel" required><input type="email" required value={form.email} onChange={(event) => set("email", event.target.value)} className="field" placeholder="nama@unisza.edu.my" /></Field>
+              <Field label="Nama paparan"><input value={form.displayName} onChange={(event) => set("displayName", event.target.value)} className="field" /></Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Peranan">
+                  <select value={form.role} onChange={(event) => set("role", event.target.value)} className="field">
+                    {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+                  </select>
+                </Field>
+                <Field label="Jabatan">
+                  <select value={form.department} onChange={(event) => set("department", event.target.value)} className="field">
+                    {DEPARTMENTS.map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <FormActions onClose={onClose} busy={busy} label="Tambah" />
+            </form>
+          </Modal>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Primitives
+       * ------------------------------------------------------------------ */
+      function Card({ title, action, children, className }) {
+        return (
+          <section className={"rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 " + (className || "")}>
+            {(title || action) && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                {title && <h2 className="text-sm font-extrabold">{title}</h2>}
+                {action}
+              </div>
+            )}
+            {children}
+          </section>
+        );
+      }
+
+      function StatCard({ label, value, hint, tone, bar }) {
+        const colour = tone === "mint" ? "text-mint" : tone === "rose" ? "text-rose" : tone === "amber" ? "text-amber" : "text-ink";
+        return (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+            <div className="mt-1 flex items-end justify-between gap-2">
+              <p className={"text-3xl font-extrabold leading-none " + colour}>{value}</p>
+              {hint && <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{hint}</span>}
+            </div>
+            {bar !== undefined && <div className="mt-3"><Progress value={bar} tone={tone} /></div>}
+          </div>
+        );
+      }
+
+      function Progress({ value, tone }) {
+        const colour = tone === "mint" ? "#16a679" : tone === "rose" ? "#d93e5b" : tone === "amber" ? "#d98d13" : "#2856d7";
+        return (
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={value} aria-valuemin="0" aria-valuemax="100">
+            <span className="block h-full rounded-full" style={{ width: Math.max(2, Math.min(100, value)) + "%", background: colour }} />
+          </div>
+        );
+      }
+
+      function Chip({ status }) {
+        return <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (STATUS_STYLE[status] || "bg-slate-100 text-slate-600")}>{status}</span>;
+      }
+
+      function Detail({ label, value }) {
+        return (
+          <div>
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</dt>
+            <dd className="mt-0.5 break-words text-sm font-semibold text-slate-700">{value || "—"}</dd>
+          </div>
+        );
+      }
+
+      function Field({ label, required, children }) {
+        return (
+          <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+            <span>{label}{required && <span className="text-rose"> *</span>}</span>
+            <div className="mt-1">{children}</div>
+          </label>
+        );
+      }
+
+      function FormActions({ onClose, busy, label }) {
+        return (
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+            <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : label}</button>
+          </div>
+        );
+      }
+
+      function Drawer({ title, onClose, children }) {
+        useEffect(() => {
+          const onKey = (event) => { if (event.key === "Escape") onClose(); };
+          window.addEventListener("keydown", onKey);
+          return () => window.removeEventListener("keydown", onKey);
+        }, [onClose]);
+        return (
+          <div className="fixed inset-0 z-40 flex bg-ink/30" role="dialog" aria-modal="true" aria-label={title}>
+            <div className="flex-1" onClick={onClose} aria-hidden="true" />
+            <aside className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl scroll-thin sm:p-6">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{title}</p>
+                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
+              </div>
+              {children}
+            </aside>
+          </div>
+        );
+      }
+
+      function Modal({ title, eyebrow, onClose, children }) {
+        useEffect(() => {
+          const onKey = (event) => { if (event.key === "Escape") onClose(); };
+          window.addEventListener("keydown", onKey);
+          return () => window.removeEventListener("keydown", onKey);
+        }, [onClose]);
+        return (
+          <div className="fixed inset-0 z-40 grid place-items-center bg-ink/30 p-4" role="dialog" aria-modal="true" aria-label={title}>
+            <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl scroll-thin sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">{eyebrow}</p>
+                  <h2 className="mt-1 text-lg font-extrabold">{title}</h2>
+                </div>
+                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
+              </div>
+              <div className="mt-4">{children}</div>
+            </div>
+          </div>
+        );
+      }
+
+      function Empty({ text }) {
+        return <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-6 text-center text-xs text-slate-500">{text}</div>;
+      }
+
+      function ComingSoon({ view, onBack }) {
+        const copy = {
+          timeline: ["Timeline projek", "Gantt baseline vs unjuran vs sebenar dengan garis 'hari ini'."],
+          pencapaian: ["Pencapaian", "Sasaran sukuan vs sebenar mengikut unit dan trend."],
+          kalendar: ["Kalendar", "Tarikh akhir, milestone dan mesyuarat dalam satu paparan bulanan."],
+        }[view];
+        return (
+          <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">Fasa 2</p>
+            <h2 className="mt-2 text-xl font-extrabold">{copy[0]}</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">{copy[1]}</p>
+            <p className="mt-3 text-xs text-slate-500">Paparan ini akan dibina dalam fasa seterusnya. Buat masa ini, data berkaitan boleh dilihat dalam Ringkasan dan Projek &amp; Skop.</p>
+            <button onClick={onBack} className="mt-5 rounded-lg bg-ink px-4 py-2 text-sm font-bold text-white">Kembali ke Ringkasan</button>
+          </div>
         );
       }
 
@@ -437,525 +1268,64 @@
         return (
           <div className="grid min-h-screen place-items-center bg-canvas font-sans">
             <div className="text-center">
-              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-cobalt"></div>
-              <p className="mt-4 font-bold text-ink">
-                Memuatkan ruang kerja...
-              </p>
+              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-cobalt" />
+              <p className="mt-4 text-sm font-bold text-ink">Memuatkan ruang kerja...</p>
             </div>
           </div>
         );
       }
+
       function ErrorScreen({ error, onRetry }) {
         return (
           <div className="grid min-h-screen place-items-center bg-canvas p-6 font-sans">
             <div className="max-w-lg rounded-2xl border border-rose-200 bg-white p-7 shadow-sm">
-              <p className="font-mono text-xs font-bold text-rose-600">
-                ACCESS OR CONFIGURATION ERROR
-              </p>
-              <h1 className="mt-2 text-2xl font-extrabold text-ink">
-                Ruang kerja tidak dapat dibuka
-              </h1>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                {error || "Sila cuba lagi."}
-              </p>
-              <button
-                onClick={onRetry}
-                className="mt-6 rounded-lg bg-cobalt px-4 py-2 font-bold text-white"
-              >
-                Cuba semula
-              </button>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose">Akses atau konfigurasi</p>
+              <h1 className="mt-2 text-xl font-extrabold">Ruang kerja tidak dapat dibuka</h1>
+              <p className="mt-3 text-sm leading-6 text-slate-600">{error || "Sila cuba lagi."}</p>
+              <p className="mt-2 text-xs leading-5 text-slate-500">Jika mesej menyebut kebenaran fail, pastikan akaun anda mempunyai akses Editor kepada spreadsheet database.</p>
+              <button onClick={onRetry} className="mt-5 rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">Cuba semula</button>
             </div>
           </div>
         );
       }
+
       function SetupScreen({ onInitialize, busy, error }) {
         return (
           <div className="grid min-h-screen place-items-center bg-canvas p-6 font-sans">
             <div className="max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <p className="font-mono text-xs font-bold text-cobalt">
-                FIRST-RUN SETUP
-              </p>
-              <h1 className="mt-2 text-2xl font-extrabold text-ink">
-                Sediakan ruang kerja eksekusi PPS
-              </h1>
-              <p className="mt-3 leading-7 text-slate-600">
-                Langkah ini mencipta jadual data terkawal untuk People,
-                Objectives, Initiatives, Milestones, Tasks, dan AuditLog. Rekod
-                lama <strong>Status Projek PPS</strong> tidak diubah.
-              </p>
-              <ol className="mt-5 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-600">
-                <li>
-                  Pastikan Script Property{" "}
-                  <code className="rounded bg-slate-100 px-1 font-mono text-xs">
-                    ADMIN_EMAILS
-                  </code>{" "}
-                  mengandungi emel PPS admin.
-                </li>
-                <li>Jalankan setup sebagai emel admin tersebut.</li>
-                <li>Tambah Department Lead dan staf melalui jadual People.</li>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">Persediaan pertama</p>
+              <h1 className="mt-2 text-2xl font-extrabold">Sediakan ruang kerja eksekusi PPS</h1>
+              <p className="mt-3 text-sm leading-7 text-slate-600">Langkah ini mencipta jadual terkawal: People, Objectives, Initiatives, Milestones, Tasks dan AuditLog. Rekod lama <strong>Status Projek PPS</strong> tidak diubah.</p>
+              <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-600">
+                <li>Pastikan Script Property <code className="rounded bg-slate-100 px-1 font-mono text-xs">ADMIN_EMAILS</code> mengandungi e-mel PPS admin.</li>
+                <li>Jalankan persediaan sebagai e-mel admin tersebut.</li>
+                <li>Tambah Ketua Jabatan dan staf melalui tab Tetapan.</li>
               </ol>
-              {error && (
-                <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                  {error}
-                </p>
-              )}
-              <button
-                disabled={busy}
-                onClick={onInitialize}
-                className="mt-6 rounded-lg bg-cobalt px-4 py-2 font-bold text-white disabled:opacity-50"
-              >
-                {busy ? "Menyediakan..." : "Sediakan Ruang Kerja"}
+              {error && <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+              <button disabled={busy} onClick={onInitialize} className="mt-6 rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                {busy ? "Menyediakan..." : "Sediakan ruang kerja"}
               </button>
             </div>
           </div>
         );
       }
-      function KanbanColumn({
-        status,
-        tasks,
-        onSelect,
-        onTransition,
-        canManage,
-        busy,
-      }) {
-        return (
-          <section className="w-[290px] flex-none rounded-2xl border border-slate-200 bg-white/70 p-3">
-            <div className="mb-3 flex items-center justify-between">
-              <span
-                className={
-                  "rounded-full px-2.5 py-1 text-xs font-bold " +
-                  STATUS_STYLE[status]
-                }
-              >
-                {status}
-              </span>
-              <span className="font-mono text-xs text-slate-400">
-                {tasks.length}
-              </span>
-            </div>
-            <div className="space-y-3">
-              {tasks.map((task) => (
-                <TaskCard
-                  key={task.taskId}
-                  task={task}
-                  onSelect={onSelect}
-                  onTransition={onTransition}
-                  canManage={canManage}
-                  busy={busy}
-                />
-              ))}
-              {!tasks.length && (
-                <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-xs text-slate-400">
-                  Tiada tugasan
-                </div>
-              )}
-            </div>
-          </section>
-        );
-      }
-      function TaskCard({ task, onSelect, onTransition, canManage, busy }) {
-        return (
-          <article className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-blue-300 hover:shadow-md">
-            <button onClick={() => onSelect(task)} className="w-full text-left">
-              <p className="text-sm font-extrabold leading-5 text-ink">
-                {task.title}
-              </p>
-              <p className="mt-2 truncate text-xs text-slate-500">
-                {task.initiativeId || "Tanpa inisiatif"}
-              </p>
-              <div className="mt-3 flex items-center justify-between gap-2 text-xs">
-                <span
-                  className={
-                    "rounded px-1.5 py-1 font-semibold " +
-                    (isOverdue(task)
-                      ? "bg-rose-50 text-rose-700"
-                      : "bg-slate-100 text-slate-600")
-                  }
-                >
-                  {task.dueDate || "Tiada tarikh"}
-                </span>
-                <span className="max-w-[120px] truncate font-medium text-slate-600">
-                  {task.assigneeEmail || "Belum ditugaskan"}
-                </span>
-              </div>
-            </button>
-            {canManage && NEXT[task.status].length > 0 && (
-              <select
-                aria-label={"Ubah status " + task.title}
-                disabled={busy}
-                defaultValue=""
-                onChange={(event) => {
-                  if (event.target.value) {
-                    onTransition(task, event.target.value);
-                    event.target.value = "";
-                  }
-                }}
-                className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-cobalt"
-              >
-                <option value="">Alihkan ke...</option>
-                {NEXT[task.status].map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
-            )}
-          </article>
-        );
-      }
-      function TaskDrawer({
-        task,
-        initiatives,
-        onClose,
-        onTransition,
-        canManage,
-        busy,
-      }) {
-        const initiative = initiatives.find(
-          (item) => item.initiativeId === task.initiativeId,
-        );
-        return (
-          <div
-            className="fixed inset-0 z-20 bg-ink/30"
-            role="dialog"
-            aria-modal="true"
-          >
-            <aside className="ml-auto h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-2xl">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <span
-                    className={
-                      "rounded-full px-2.5 py-1 text-xs font-bold " +
-                      STATUS_STYLE[task.status]
-                    }
-                  >
-                    {task.status}
-                  </span>
-                  <h2 className="mt-3 text-2xl font-extrabold text-ink">
-                    {task.title}
-                  </h2>
-                </div>
-                <button
-                  onClick={onClose}
-                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                  aria-label="Tutup butiran"
-                >
-                  X
-                </button>
-              </div>
-              <dl className="mt-7 grid grid-cols-2 gap-x-5 gap-y-5 text-sm">
-                <Detail
-                  label="Inisiatif"
-                  value={initiative?.title || task.initiativeId || "-"}
-                />
-                <Detail label="Jabatan" value={task.department} />
-                <Detail
-                  label="Pemilik akauntabel"
-                  value={task.accountableOwnerEmail}
-                />
-                <Detail label="Pelaksana" value={task.assigneeEmail} />
-                <Detail label="Tarikh akhir" value={task.dueDate} />
-                <Detail label="Unjuran siap" value={task.forecastFinish} />
-                <Detail
-                  label="Baseline asal"
-                  value={task.originalBaselineFinish}
-                />
-                <Detail label="Siap sebenar" value={task.actualFinish || "-"} />
-              </dl>
-              <section className="mt-7">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Keterangan
-                </h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                  {task.description || "Tiada keterangan."}
-                </p>
-              </section>
-              <section className="mt-6 rounded-xl bg-slate-50 p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Kelulusan dan Bukti
-                </h3>
-                <p className="mt-2 text-sm text-slate-700">
-                  {task.closureEvidence || "Belum dihantar"}
-                </p>
-                {task.approvedBy && (
-                  <p className="mt-2 text-xs text-slate-500">
-                    Diterima oleh {task.approvedBy} pada {task.approvedAt}
-                  </p>
-                )}
-              </section>
-              {canManage && NEXT[task.status].length > 0 && (
-                <section className="mt-7">
-                  <h3 className="font-bold text-ink">Tindakan seterusnya</h3>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {NEXT[task.status].map((status) => (
-                      <button
-                        disabled={busy}
-                        key={status}
-                        onClick={() => onTransition(task, status)}
-                        className="rounded-lg bg-ink px-3 py-2 text-sm font-bold text-white hover:bg-slate-700"
-                      >
-                        Pindah ke {status}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </aside>
-          </div>
-        );
-      }
-      function Detail({ label, value }) {
-        return (
-          <div>
-            <dt className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              {label}
-            </dt>
-            <dd className="mt-1 break-words font-semibold text-slate-700">
-              {value || "-"}
-            </dd>
-          </div>
-        );
-      }
-      function TaskForm({
-        initiatives,
-        people,
-        user,
-        onClose,
-        onSubmit,
-        busy,
-      }) {
-        const [form, setForm] = useState({
-          title: "",
-          description: "",
-          initiativeId: initiatives[0]?.initiativeId || "",
-          milestoneId: "",
-          department: user.department || DEPARTMENTS[0],
-          accountableOwnerEmail: user.email,
-          assigneeEmail: user.email,
-          dueDate: "",
-          baselineFinish: "",
-          forecastFinish: "",
-        });
-        const set = (name, value) =>
-          setForm((current) => ({ ...current, [name]: value }));
-        return (
-          <div
-            className="fixed inset-0 z-20 grid place-items-center bg-ink/30 p-4"
-            role="dialog"
-            aria-modal="true"
-          >
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                onSubmit(form);
-              }}
-              className="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
-            >
-              <div className="flex justify-between">
-                <div>
-                  <p className="font-mono text-xs font-bold text-cobalt">
-                    NEW ACTIONABLE TASK
-                  </p>
-                  <h2 className="mt-1 text-xl font-extrabold text-ink">
-                    Tambah tugasan
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="font-bold text-slate-500"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                <Field label="Tajuk" required>
-                  <input
-                    required
-                    value={form.title}
-                    onChange={(e) => set("title", e.target.value)}
-                    className="field"
-                  />
-                </Field>
-                <Field label="Inisiatif" required>
-                  <select
-                    required
-                    value={form.initiativeId}
-                    onChange={(e) => {
-                      const initiative = initiatives.find(
-                        (item) => item.initiativeId === e.target.value,
-                      );
-                      setForm((current) => ({
-                        ...current,
-                        initiativeId: e.target.value,
-                        department:
-                          initiative?.department || current.department,
-                      }));
-                    }}
-                    className="field"
-                  >
-                    <option value="">Pilih inisiatif</option>
-                    {initiatives
-                      .filter((item) => !item.archived)
-                      .map((item) => (
-                        <option
-                          key={item.initiativeId}
-                          value={item.initiativeId}
-                        >
-                          {item.title}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <Field label="Jabatan" required>
-                  <select
-                    value={form.department}
-                    onChange={(e) => set("department", e.target.value)}
-                    className="field"
-                  >
-                    {DEPARTMENTS.map((item) => (
-                      <option key={item}>{item}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Pelaksana" required>
-                  <select
-                    value={form.assigneeEmail}
-                    onChange={(e) => set("assigneeEmail", e.target.value)}
-                    className="field"
-                  >
-                    {people.map((person) => (
-                      <option key={person.personId} value={person.email}>
-                        {person.displayName || person.email}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Pemilik akauntabel" required>
-                  <select
-                    value={form.accountableOwnerEmail}
-                    onChange={(e) =>
-                      set("accountableOwnerEmail", e.target.value)
-                    }
-                    className="field"
-                  >
-                    {people.map((person) => (
-                      <option key={person.personId} value={person.email}>
-                        {person.displayName || person.email}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Tarikh akhir" required>
-                  <input
-                    type="date"
-                    required
-                    value={form.dueDate}
-                    onChange={(e) => set("dueDate", e.target.value)}
-                    className="field"
-                  />
-                </Field>
-                <Field label="Baseline siap" required>
-                  <input
-                    type="date"
-                    required
-                    value={form.baselineFinish}
-                    onChange={(e) => set("baselineFinish", e.target.value)}
-                    className="field"
-                  />
-                </Field>
-                <Field label="Unjuran siap" required>
-                  <input
-                    type="date"
-                    required
-                    value={form.forecastFinish}
-                    onChange={(e) => set("forecastFinish", e.target.value)}
-                    className="field"
-                  />
-                </Field>
-              </div>
-              <Field label="Keterangan">
-                <textarea
-                  value={form.description}
-                  onChange={(e) => set("description", e.target.value)}
-                  rows="4"
-                  className="field"
-                />
-              </Field>
-              <div className="mt-6 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-lg px-4 py-2 font-bold text-slate-600"
-                >
-                  Batal
-                </button>
-                <button
-                  disabled={busy}
-                  className="rounded-lg bg-cobalt px-4 py-2 font-bold text-white disabled:opacity-50"
-                >
-                  {busy ? "Menyimpan..." : "Cipta draf"}
-                </button>
-              </div>
-            </form>
-          </div>
-        );
-      }
-      function Field({ label, required, children }) {
-        return (
-          <label className="block text-sm font-bold text-slate-700">
-            <span>
-              {label}
-              {required && <span className="text-rose-600"> *</span>}
-            </span>
-            <div className="mt-1.5 [&_.field]:w-full [&_.field]:rounded-lg [&_.field]:border [&_.field]:border-slate-300 [&_.field]:px-3 [&_.field]:py-2 [&_.field]:font-medium">
-              {children}
-            </div>
-          </label>
-        );
-      }
+
       function GuideModal({ onClose }) {
         return (
-          <div
-            className="fixed inset-0 z-30 grid place-items-center bg-ink/30 p-4"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="max-w-lg rounded-2xl bg-white p-7 shadow-2xl">
-              <h2 className="text-xl font-extrabold text-ink">
-                Cara menggunakan papan
-              </h2>
-              <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm leading-6 text-slate-600">
-                <li>
-                  Admin PPS menyediakan ruang kerja dan menambah rekod People.
-                </li>
-                <li>
-                  Migrasi rekod lama sebagai inisiatif, kemudian tambah task
-                  baharu secara manual.
-                </li>
-                <li>
-                  Gunakan pilihan <strong>Alihkan ke</strong> atau butang
-                  tindakan pada butiran tugasan. Setiap peralihan direkod dan
-                  disahkan pelayan.
-                </li>
-                <li>
-                  Department Lead atau PPS admin menerima tugasan Submitted. PPS
-                  admin sahaja menutup tugasan Accepted.
-                </li>
-              </ol>
-              <button
-                onClick={onClose}
-                className="mt-6 rounded-lg bg-ink px-4 py-2 font-bold text-white"
-              >
-                Faham
-              </button>
-            </div>
-          </div>
+          <Modal title="Cara menggunakan ruang kerja" eyebrow="Panduan pantas" onClose={onClose}>
+            <ol className="list-decimal space-y-3 pl-5 text-sm leading-6 text-slate-600">
+              <li><strong>Ringkasan</strong> — gambaran kemajuan projek legasi merentas unit dan suku. Klik jabatan untuk menapis.</li>
+              <li><strong>Projek &amp; Skop</strong> — tab <em>Projek legasi</em> untuk data asal (baca sahaja), <em>Inisiatif</em> untuk skop kerja yang boleh diedit, <em>Tugasan</em> untuk papan kerja.</li>
+              <li><strong>Tetapan</strong> — PPS Admin mengurus pengguna dan peranan. Setiap perubahan direkod dalam AuditLog.</li>
+              <li><strong>Lifecycle tugasan</strong> — status hanya berubah melalui peralihan sah (Draft → Planned → In Progress → Submitted → Accepted → Closed).</li>
+            </ol>
+            <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Paparan Timeline, Pencapaian dan Kalendar akan datang dalam Fasa 2.</p>
+            <div className="mt-5 flex justify-end"><button onClick={onClose} className="rounded-lg bg-ink px-4 py-2 text-sm font-bold text-white">Faham</button></div>
+          </Modal>
         );
       }
-      ReactDOM.createRoot(document.getElementById("pps-dashboard-root")).render(
-        <App />,
-      );
+
+      ReactDOM.createRoot(document.getElementById("pps-dashboard-root")).render(<App />);
     </script>
   </body>
 </html>
