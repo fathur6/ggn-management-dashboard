@@ -45,12 +45,29 @@
         padding: .5rem .75rem; font-size: .875rem; font-weight: 500; background: #fff;
       }
       .scroll-thin { scrollbar-width: thin; scrollbar-color: #c5cfdf transparent; }
+      [role="dialog"]:focus { outline: none; }
+      @media (max-width: 767px) {
+        .scroll-hint::before {
+          content: "Geser ke kanan →";
+          display: block; text-align: right; font-size: 10px; font-weight: 600;
+          color: #64748b; padding-bottom: 4px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+      }
+      @media print {
+        aside, .no-print { display: none !important; }
+        body { background: #fff; }
+        main { max-width: none !important; padding: 0 !important; }
+        .rounded-2xl { break-inside: avoid; }
+      }
     </style>
   </head>
   <body>
     <div id="pps-dashboard-root"></div>
     <script type="text/babel" data-presets="react">
-      const { useEffect, useMemo, useState } = React;
+      const { useEffect, useMemo, useRef, useState } = React;
 
       /* ------------------------------------------------------------------ *
        * Domain constants
@@ -90,6 +107,20 @@
       /* ------------------------------------------------------------------ *
        * Helpers
        * ------------------------------------------------------------------ */
+      function friendlyError(message) {
+        const text = String(message || "");
+        if (/do(es)? not have permission|you need permission|permission to access|access denied|not authorised|not authorized/i.test(text)) {
+          return "Akaun anda tiada akses kepada spreadsheet database. Minta PPS Admin beri akses Editor (atau Viewer) pada fail itu, kemudian muat semula.";
+        }
+        if (/Spreadsheet.*not found|Cannot open spreadsheet/i.test(text)) {
+          return "Spreadsheet database tidak dapat dibuka. Semak nilai Script Property SPREADSHEET_ID (Apps Script → Project Settings).";
+        }
+        if (/Script function not found/i.test(text)) {
+          return "Fungsi pelayan tidak dijumpai. Pastikan versi terbaharu telah di-deploy (clasp push) dan muat semula halaman.";
+        }
+        return text || "Ralat tidak dijangka. Sila cuba lagi.";
+      }
+
       function callServer(name, ...args) {
         return new Promise((resolve, reject) => {
           if (!(window.google && google.script && google.script.run)) {
@@ -302,7 +333,7 @@
           try {
             setData(await callServer("getExecutionBootstrap"));
           } catch (err) {
-            setError(err.message);
+            setError(friendlyError(err.message));
             setData(null);
           } finally {
             setLoading(false);
@@ -326,7 +357,7 @@
             await load();
             if (successMessage) setToast(successMessage);
           } catch (err) {
-            setError(err.message);
+            setError(friendlyError(err.message));
           } finally {
             setBusy(false);
           }
@@ -354,6 +385,9 @@
 
         return (
           <div className="min-h-screen bg-canvas font-sans lg:flex">
+            <a href="#kandungan" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white">
+              Langkau ke kandungan
+            </a>
             <Sidebar view={view} onNavigate={(key) => {
               setView(key);
               setNavOpen(false);
@@ -373,7 +407,7 @@
                 onReload={load}
                 busy={busy}
               />
-              <main className="mx-auto max-w-[1500px] px-4 py-5 sm:px-6">
+              <main id="kandungan" tabIndex={-1} className="mx-auto max-w-[1500px] px-4 py-5 sm:px-6">
                 {error && (
                   <div role="alert" className="mb-4 flex items-start justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                     <span>{error}</span>
@@ -381,7 +415,7 @@
                   </div>
                 )}
                 {toast && (
-                  <div role="status" className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                  <div role="status" aria-live="polite" className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                     <span>{toast}</span>
                     <button className="font-bold underline" onClick={() => setToast("")}>Tutup</button>
                   </div>
@@ -484,6 +518,7 @@
             </nav>
             <div className="border-t border-slate-200 px-4 py-4">
               <p className="truncate text-xs font-bold">{user.displayName || user.email}</p>
+              <p className="truncate text-[11px] text-slate-500" title={user.email}>{user.email}</p>
               <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
             </div>
           </div>
@@ -516,14 +551,14 @@
               <div className="flex min-w-0 items-center gap-3">
                 <button onClick={onMenu} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-bold lg:hidden" aria-label="Buka menu">☰</button>
                 <div className="min-w-0">
-                  <h1 className="truncate text-lg font-extrabold tracking-tight">{title[0]}</h1>
+                  <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">{title[0]}</h1>
                   <p className="truncate text-xs text-slate-500">{title[1]}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={() => window.print()} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Cetak</button>
                 <button onClick={onGuide} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Panduan</button>
-                <button onClick={onReload} disabled={busy} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                <button onClick={onReload} disabled={busy} className="whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
                   {busy ? "Menyegarkan..." : "Muat semula"}
                 </button>
                 <div className="grid h-9 w-9 place-items-center rounded-full bg-cobalt/10 text-xs font-extrabold text-cobalt" title={user.email}>
@@ -573,7 +608,7 @@
               )}
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatCard label="Projek legasi" value={summary.total} hint={summary.done + " siap"} />
               <StatCard label="Kemajuan purata" value={summary.average + "%"} hint="Sasaran 100%" tone={summary.average >= 70 ? "mint" : summary.average >= 40 ? "cobalt" : "amber"} bar={summary.average} />
               <StatCard label="Lewat" value={summary.late} hint={summary.risk + " berisiko"} tone={summary.late ? "rose" : "mint"} />
@@ -641,15 +676,15 @@
               {attention.length === 0 ? (
                 <Empty text="Tiada projek berisiko dalam paparan ini." />
               ) : (
-                <div className="overflow-x-auto">
+                <div className="scroll-hint overflow-x-auto">
                   <table className="w-full min-w-[720px] text-left text-sm">
                     <thead className="text-[10px] uppercase tracking-wider text-slate-500">
                       <tr className="border-b border-slate-200">
-                        <th className="py-2 pr-3 font-bold">Projek</th>
-                        <th className="px-3 py-2 font-bold">Unit</th>
-                        <th className="w-40 px-3 py-2 font-bold">Kemajuan</th>
-                        <th className="px-3 py-2 font-bold">Tarikh asal</th>
-                        <th className="px-3 py-2 font-bold">Status</th>
+                        <th scope="col" className="py-2 pr-3 font-bold">Projek</th>
+                        <th scope="col" className="px-3 py-2 font-bold">Unit</th>
+                        <th scope="col" className="w-40 px-3 py-2 font-bold">Kemajuan</th>
+                        <th scope="col" className="px-3 py-2 font-bold">Tarikh asal</th>
+                        <th scope="col" className="px-3 py-2 font-bold">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -736,16 +771,16 @@
         if (!rows.length) return <Empty text="Tiada projek legasi dalam paparan ini." />;
         return (
           <Card title="Projek legasi" action={<span className="text-[11px] text-slate-500">Sumber: Status Projek PPS (baca sahaja)</span>}>
-            <div className="overflow-x-auto">
+            <div className="scroll-hint overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className="text-[10px] uppercase tracking-wider text-slate-500">
                   <tr className="border-b border-slate-200">
-                    <th className="py-2 pr-3 font-bold">Projek</th>
-                    <th className="px-3 py-2 font-bold">Unit</th>
-                    <th className="w-44 px-3 py-2 font-bold">Kemajuan</th>
-                    <th className="px-3 py-2 font-bold">Tarikh asal</th>
-                    <th className="px-3 py-2 font-bold">Siap sebenar</th>
-                    <th className="px-3 py-2 font-bold">Status</th>
+                    <th scope="col" className="py-2 pr-3 font-bold">Projek</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Unit</th>
+                    <th scope="col" className="w-44 px-3 py-2 font-bold">Kemajuan</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Tarikh asal</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Siap sebenar</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -896,7 +931,7 @@
                 title={quarter === "all" ? "Garis masa " + year : "Garis masa Q" + quarter + " " + year}
                 action={<span className="text-[11px] text-slate-500">Bar = tarikh mula → tarikh asal siap · ◆ = siap sebenar</span>}
               >
-                <div className="overflow-x-auto scroll-thin">
+                <div className="scroll-hint overflow-x-auto scroll-thin">
                   <div className="min-w-[820px]">
                     <div className="flex items-end">
                       <div className="w-[210px] flex-none pr-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Projek</div>
@@ -1003,7 +1038,7 @@
               <p className="text-xs text-slate-500">Dikira daripada <strong>Tarikh Asal</strong> projek legasi · kemajuan semasa dilaporkan dalam Status Projek PPS.</p>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {quarters.map((item) => (
                 <div key={item.quarter} className="rounded-2xl border border-slate-200 bg-white p-4">
                   <div className="flex items-baseline justify-between">
@@ -1038,16 +1073,16 @@
             </Card>
 
             <Card title="Pencapaian mengikut unit">
-              <div className="overflow-x-auto">
+              <div className="scroll-hint overflow-x-auto">
                 <table className="w-full min-w-[620px] text-left text-sm">
                   <thead className="text-[10px] uppercase tracking-wider text-slate-500">
                     <tr className="border-b border-slate-200">
-                      <th className="py-2 pr-3 font-bold">Unit</th>
-                      <th className="px-3 py-2 font-bold">Projek</th>
-                      <th className="px-3 py-2 font-bold">Siap</th>
-                      <th className="px-3 py-2 font-bold">Lewat</th>
-                      <th className="w-40 px-3 py-2 font-bold">Kemajuan purata</th>
-                      <th className="px-3 py-2 font-bold">Kadar siap</th>
+                      <th scope="col" className="py-2 pr-3 font-bold">Unit</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Projek</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Siap</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Lewat</th>
+                      <th scope="col" className="w-40 px-3 py-2 font-bold">Kemajuan purata</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Kadar siap</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1096,8 +1131,17 @@
         const events = useMemo(() => {
           const list = [];
           legacy.rows.forEach((row) => {
-            if (row.baseline) list.push({ date: row.baseline, type: "Tarikh asal", title: row.title, tone: "amber", meta: row.department });
-            if (row.actual) list.push({ date: row.actual, type: "Siap sebenar", title: row.title, tone: "mint", meta: row.department });
+            if (row.actual) {
+              list.push({
+                date: row.actual,
+                type: "Siap sebenar",
+                title: row.title,
+                tone: "mint",
+                meta: row.baseline ? row.department + " · dijadual " + shortDate(row.baseline) : row.department,
+              });
+            } else if (row.baseline) {
+              list.push({ date: row.baseline, type: "Tarikh asal", title: row.title, tone: "amber", meta: row.department });
+            }
           });
           tasks.forEach((task) => {
             const date = parseDate(task.dueDate);
@@ -1228,7 +1272,7 @@
       function Settings({ people, legacy, initiatives, tasks, canManage, data, newPerson, openPerson, run, busy, newInitiative }) {
         return (
           <div className="space-y-4">
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatCard label="Pengguna aktif" value={people.length} hint="Rekod People" />
               <StatCard label="Inisiatif" value={initiatives.length} hint="Termasuk legasi" />
               <StatCard label="Tugasan" value={tasks.length} hint="Semua status" />
@@ -1241,14 +1285,14 @@
                 <button onClick={newPerson} className="rounded-lg bg-cobalt px-3 py-1.5 text-xs font-bold text-white">+ Pengguna</button>
               )}
             >
-              <div className="overflow-x-auto">
+              <div className="scroll-hint overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead className="text-[10px] uppercase tracking-wider text-slate-500">
                     <tr className="border-b border-slate-200">
-                      <th className="py-2 pr-3 font-bold">Nama</th>
-                      <th className="px-3 py-2 font-bold">E-mel</th>
-                      <th className="px-3 py-2 font-bold">Peranan</th>
-                      <th className="px-3 py-2 font-bold">Jabatan</th>
+                      <th scope="col" className="py-2 pr-3 font-bold">Nama</th>
+                      <th scope="col" className="px-3 py-2 font-bold">E-mel</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Peranan</th>
+                      <th scope="col" className="px-3 py-2 font-bold">Jabatan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1609,7 +1653,7 @@
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
             <div className="mt-1 flex items-end justify-between gap-2">
               <p className={"text-3xl font-extrabold leading-none " + colour}>{value}</p>
-              {hint && <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{hint}</span>}
+              {hint && <span className="hidden rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 sm:inline">{hint}</span>}
             </div>
             {bar !== undefined && <div className="mt-3"><Progress value={bar} tone={tone} /></div>}
           </div>
@@ -1657,15 +1701,21 @@
       }
 
       function Drawer({ title, onClose, children }) {
+        const panelRef = useRef(null);
         useEffect(() => {
+          const previous = document.activeElement;
+          if (panelRef.current) panelRef.current.focus();
           const onKey = (event) => { if (event.key === "Escape") onClose(); };
           window.addEventListener("keydown", onKey);
-          return () => window.removeEventListener("keydown", onKey);
+          return () => {
+            window.removeEventListener("keydown", onKey);
+            if (previous && typeof previous.focus === "function") previous.focus();
+          };
         }, [onClose]);
         return (
           <div className="fixed inset-0 z-40 flex bg-ink/30" role="dialog" aria-modal="true" aria-label={title}>
             <div className="flex-1" onClick={onClose} aria-hidden="true" />
-            <aside className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl scroll-thin sm:p-6">
+            <aside ref={panelRef} tabIndex={-1} className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl scroll-thin sm:p-6">
               <div className="mb-3 flex items-center justify-between">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{title}</p>
                 <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
@@ -1677,14 +1727,20 @@
       }
 
       function Modal({ title, eyebrow, onClose, children }) {
+        const panelRef = useRef(null);
         useEffect(() => {
+          const previous = document.activeElement;
+          if (panelRef.current) panelRef.current.focus();
           const onKey = (event) => { if (event.key === "Escape") onClose(); };
           window.addEventListener("keydown", onKey);
-          return () => window.removeEventListener("keydown", onKey);
+          return () => {
+            window.removeEventListener("keydown", onKey);
+            if (previous && typeof previous.focus === "function") previous.focus();
+          };
         }, [onClose]);
         return (
           <div className="fixed inset-0 z-40 grid place-items-center bg-ink/30 p-4" role="dialog" aria-modal="true" aria-label={title}>
-            <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl scroll-thin sm:p-6">
+            <div ref={panelRef} tabIndex={-1} className="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl scroll-thin sm:p-6">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">{eyebrow}</p>
