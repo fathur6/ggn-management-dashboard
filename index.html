@@ -79,9 +79,9 @@
       const NAV = [
         { key: "ringkasan", label: "Ringkasan", icon: "▦" },
         { key: "projek", label: "Projek & Skop", icon: "▤" },
-        { key: "timeline", label: "Timeline", icon: "▭", soon: true },
-        { key: "pencapaian", label: "Pencapaian", icon: "◔", soon: true },
-        { key: "kalendar", label: "Kalendar", icon: "▢", soon: true },
+        { key: "timeline", label: "Timeline", icon: "▭" },
+        { key: "pencapaian", label: "Pencapaian", icon: "◔" },
+        { key: "kalendar", label: "Kalendar", icon: "▢" },
         { key: "tetapan", label: "Tetapan", icon: "⚙" },
       ];
 
@@ -154,6 +154,45 @@
       function monthLabel(date) {
         if (!date) return "";
         return date.toLocaleDateString("ms-MY", { day: "2-digit", month: "short", year: "numeric" });
+      }
+
+      function shortDate(date) {
+        if (!date) return "";
+        return date.toLocaleDateString("ms-MY", { day: "numeric", month: "short" });
+      }
+
+      function addDays(date, days) {
+        const next = new Date(date.getTime());
+        next.setDate(next.getDate() + days);
+        return next;
+      }
+
+      function startOfMonth(date) {
+        return new Date(date.getFullYear(), date.getMonth(), 1);
+      }
+
+      function quarterStart(year, quarter) {
+        return new Date(year, (quarter - 1) * 3, 1);
+      }
+
+      function quarterEnd(year, quarter) {
+        return new Date(year, quarter * 3, 0, 23, 59, 59);
+      }
+
+      function monthsBetween(from, to) {
+        const months = [];
+        const cursor = startOfMonth(from);
+        while (cursor <= to && months.length < 36) {
+          months.push(new Date(cursor.getTime()));
+          cursor.setMonth(cursor.getMonth() + 1);
+        }
+        return months;
+      }
+
+      function overlapDays(start, end, rangeStart, rangeEnd) {
+        const from = start < rangeStart ? rangeStart : start;
+        const to = end > rangeEnd ? rangeEnd : end;
+        return Math.max(0, (to - from) / 86400000);
       }
 
       function legacyStatus(project) {
@@ -350,8 +389,10 @@
 
                 {view === "ringkasan" && <Overview {...shared} />}
                 {view === "projek" && <Projects {...shared} />}
+                {view === "timeline" && <Timeline {...shared} />}
+                {view === "pencapaian" && <Achievements {...shared} />}
+                {view === "kalendar" && <CalendarView {...shared} />}
                 {view === "tetapan" && <Settings {...shared} />}
-                {["timeline", "pencapaian", "kalendar"].includes(view) && <ComingSoon view={view} onBack={() => setView("ringkasan")} />}
               </main>
             </div>
 
@@ -438,7 +479,6 @@
                 >
                   <span aria-hidden="true" className="w-4 text-center opacity-70">{item.icon}</span>
                   <span className="flex-1 text-left">{item.label}</span>
-                  {item.soon && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">Fasa 2</span>}
                 </button>
               ))}
             </nav>
@@ -466,9 +506,9 @@
           ringkasan: ["Ringkasan Pencapaian", "Gambaran suku semasa merentas unit"],
           projek: ["Projek & Skop", "Projek legasi, inisiatif dan tugasan"],
           tetapan: ["Tetapan", "Pengguna, peranan dan panduan"],
-          timeline: ["Timeline", "Fasa 2"],
-          pencapaian: ["Pencapaian", "Fasa 2"],
-          kalendar: ["Kalendar", "Fasa 2"],
+          timeline: ["Timeline", "Garis masa projek mengikut suku"],
+          pencapaian: ["Pencapaian", "Sasaran vs sebenar mengikut suku dan unit"],
+          kalendar: ["Kalendar", "Tarikh asal, siap sebenar, tugasan dan milestone"],
         }[view] || ["Ruang Kerja", ""];
         return (
           <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -781,6 +821,404 @@
               );
             })}
           </section>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Timeline (Gantt) — quarterly view
+       * ------------------------------------------------------------------ */
+      function Timeline({ legacy, department, setDepartment }) {
+        const years = useMemo(() => {
+          const set = new Set();
+          legacy.rows.forEach((row) => {
+            [row.start, row.baseline, row.actual].forEach((date) => { if (date) set.add(date.getFullYear()); });
+          });
+          if (!set.size) set.add(new Date().getFullYear());
+          return Array.from(set).sort((a, b) => a - b);
+        }, [legacy.rows]);
+
+        const [year, setYear] = useState(years[years.length - 1]);
+        const [quarter, setQuarter] = useState("all");
+
+        const range = useMemo(() => {
+          if (quarter === "all") return [new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59)];
+          return [quarterStart(year, Number(quarter)), quarterEnd(year, Number(quarter))];
+        }, [year, quarter]);
+
+        const rows = useMemo(() => {
+          return legacy.rows
+            .filter((row) => department === "Semua Jabatan" || row.department === department)
+            .filter((row) => row.baseline || row.actual)
+            .map((row) => {
+              const end = row.actual || row.baseline;
+              return { ...row, barStart: row.start || addDays(end, -30), barEnd: end, estimated: !row.start };
+            })
+            .filter((row) => overlapDays(row.barStart, row.barEnd, range[0], range[1]) > 0)
+            .sort((a, b) => a.barStart - b.barStart);
+        }, [legacy.rows, department, range]);
+
+        const span = range[1] - range[0];
+        const months = monthsBetween(range[0], range[1]);
+        const position = (date) => Math.min(100, Math.max(0, ((date - range[0]) / span) * 100));
+        const today = new Date();
+        const todayPosition = today >= range[0] && today <= range[1] ? position(today) : null;
+
+        return (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200" role="group" aria-label="Pilih suku">
+                {[["all", "Semua"], ["1", "Q1"], ["2", "Q2"], ["3", "Q3"], ["4", "Q4"]].map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setQuarter(key)}
+                    aria-pressed={quarter === key}
+                    className={"rounded-md px-3 py-1.5 text-xs font-bold transition " + (quarter === key ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {years.length > 1 && (
+                <select value={year} onChange={(event) => setYear(Number(event.target.value))} className="field max-w-[120px]" aria-label="Pilih tahun">
+                  {years.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              )}
+              <select value={department} onChange={(event) => setDepartment(event.target.value)} className="field max-w-[220px]" aria-label="Tapis jabatan">
+                {["Semua Jabatan", ...DEPARTMENTS].map((name) => <option key={name}>{name}</option>)}
+              </select>
+              <span className="ml-auto text-xs text-slate-500">{rows.length} projek dalam paparan</span>
+            </section>
+
+            {rows.length === 0 ? (
+              <Empty text="Tiada projek dengan tarikh lengkap untuk tempoh ini." />
+            ) : (
+              <Card
+                title={quarter === "all" ? "Garis masa " + year : "Garis masa Q" + quarter + " " + year}
+                action={<span className="text-[11px] text-slate-500">Bar = tarikh mula → tarikh asal siap · ◆ = siap sebenar</span>}
+              >
+                <div className="overflow-x-auto scroll-thin">
+                  <div className="min-w-[820px]">
+                    <div className="flex items-end">
+                      <div className="w-[210px] flex-none pr-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Projek</div>
+                      <div className="relative h-6 flex-1 border-b border-slate-200">
+                        {months.map((month) => (
+                          <span key={month.toISOString()} className="absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-bold text-slate-500" style={{ left: position(month) + "%" }}>
+                            {month.toLocaleDateString("ms-MY", { month: "short" })}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="relative mt-2">
+                      {rows.map((row) => {
+                        const left = position(row.barStart < range[0] ? range[0] : row.barStart);
+                        const right = position(row.barEnd > range[1] ? range[1] : row.barEnd);
+                        const width = Math.max(1.5, right - left);
+                        const actualPosition = row.actual && row.actual >= range[0] && row.actual <= range[1] ? position(row.actual) : null;
+                        return (
+                          <div key={row.sourceId} className="flex items-center border-b border-slate-50 py-1.5 last:border-0">
+                            <div className="w-[210px] flex-none pr-3">
+                              <p className="truncate text-xs font-bold" title={row.title}>{row.title}</p>
+                              <p className="truncate text-[10px] text-slate-500">{row.department} · {row.progressValue}%</p>
+                            </div>
+                            <div className="relative h-7 flex-1">
+                              {months.map((month) => (
+                                <span key={month.toISOString()} className="absolute inset-y-0 border-l border-slate-100" style={{ left: position(month) + "%" }} aria-hidden="true" />
+                              ))}
+                              <div
+                                className={"absolute top-1.5 h-4 rounded-full " + (row.estimated ? "border border-dashed border-slate-400 bg-slate-200" : "")}
+                                style={{
+                                  left: left + "%",
+                                  width: width + "%",
+                                  background: row.estimated ? undefined : statusColour(row.status),
+                                  opacity: row.status === "Siap" ? 0.9 : 0.75,
+                                }}
+                                title={shortDate(row.barStart) + " → " + shortDate(row.barEnd) + " · " + row.status}
+                              />
+                              {actualPosition !== null && (
+                                <span className="absolute top-1.5 h-4 w-4 -translate-x-1/2 rotate-45 rounded-sm bg-white ring-2 ring-mint" style={{ left: actualPosition + "%" }} title={"Siap: " + shortDate(row.actual)} />
+                              )}
+                              {todayPosition !== null && <span className="absolute inset-y-0 w-px bg-rose/40" style={{ left: todayPosition + "%" }} aria-hidden="true" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[11px] text-slate-600">
+                  {["Siap", "Mengikut jadual", "Berisiko", "Lewat"].map((status) => (
+                    <span key={status} className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full" style={{ background: statusColour(status) }} />
+                      {status}
+                    </span>
+                  ))}
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-white ring-2 ring-mint" />Siap sebenar</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose/60" />Hari ini</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-slate-400 bg-slate-200" />Mula dianggarkan</span>
+                </div>
+              </Card>
+            )}
+          </div>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Pencapaian — quarters and units
+       * ------------------------------------------------------------------ */
+      function Achievements({ legacy, initiatives, tasks }) {
+        const years = useMemo(() => {
+          const set = new Set();
+          legacy.rows.forEach((row) => { if (row.baseline) set.add(row.baseline.getFullYear()); });
+          if (!set.size) set.add(new Date().getFullYear());
+          return Array.from(set).sort((a, b) => a - b);
+        }, [legacy.rows]);
+        const [year, setYear] = useState(years[years.length - 1]);
+
+        const quarters = [1, 2, 3, 4].map((quarter) => {
+          const items = legacy.rows.filter((row) => row.baseline && row.baseline.getFullYear() === year && Math.floor(row.baseline.getMonth() / 3) + 1 === quarter);
+          const done = items.filter((row) => row.status === "Siap").length;
+          const late = items.filter((row) => row.status === "Lewat").length;
+          const average = items.length ? Math.round(items.reduce((sum, row) => sum + row.progressValue, 0) / items.length) : 0;
+          return { quarter, total: items.length, done, late, average, rate: items.length ? Math.round((done / items.length) * 100) : 0 };
+        });
+
+        const units = departmentProgress(legacy.rows).map((unit) => ({
+          ...unit,
+          rate: unit.total ? Math.round((unit.done / unit.total) * 100) : 0,
+        }));
+
+        const totals = quarters.reduce((acc, item) => ({ total: acc.total + item.total, done: acc.done + item.done, late: acc.late + item.late }), { total: 0, done: 0, late: 0 });
+        const openTasks = tasks.filter((task) => !["Closed", "Accepted"].includes(task.status)).length;
+        const initiativeStatus = initiatives.reduce((acc, item) => { const key = item.status || "Draft"; acc[key] = (acc[key] || 0) + 1; return acc; }, {});
+
+        return (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center gap-2">
+              {years.length > 1 && (
+                <select value={year} onChange={(event) => setYear(Number(event.target.value))} className="field max-w-[120px]" aria-label="Pilih tahun">
+                  {years.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              )}
+              <p className="text-xs text-slate-500">Dikira daripada <strong>Tarikh Asal</strong> projek legasi · kemajuan semasa dilaporkan dalam Status Projek PPS.</p>
+            </section>
+
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {quarters.map((item) => (
+                <div key={item.quarter} className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Suku {item.quarter}</p>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{item.total} projek</span>
+                  </div>
+                  <p className="mt-1 text-3xl font-extrabold leading-none">{item.rate}<span className="text-base">%</span></p>
+                  <p className="mt-1 text-[11px] text-slate-500">{item.done} siap · {item.late} lewat · purata {item.average}%</p>
+                  <div className="mt-3"><Progress value={item.rate} tone={item.rate >= 70 ? "mint" : item.rate >= 40 ? "cobalt" : "amber"} /></div>
+                </div>
+              ))}
+            </section>
+
+            <Card title="Ringkasan setahun" action={<span className="text-[11px] text-slate-500">{totals.total} projek dijadualkan dalam {year}</span>}>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Siap mengikut tarikh asal</p>
+                  <p className="mt-1 text-2xl font-extrabold">{totals.done}/{totals.total}</p>
+                  <p className="text-[11px] text-slate-500">{totals.total ? Math.round((totals.done / totals.total) * 100) : 0}% selesai</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Lewat</p>
+                  <p className="mt-1 text-2xl font-extrabold text-rose">{totals.late}</p>
+                  <p className="text-[11px] text-slate-500">Melepasi tarikh asal</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tugasan aktif</p>
+                  <p className="mt-1 text-2xl font-extrabold">{openTasks}</p>
+                  <p className="text-[11px] text-slate-500">{initiatives.length} inisiatif</p>
+                </div>
+              </div>
+            </Card>
+
+            <Card title="Pencapaian mengikut unit">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left text-sm">
+                  <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr className="border-b border-slate-200">
+                      <th className="py-2 pr-3 font-bold">Unit</th>
+                      <th className="px-3 py-2 font-bold">Projek</th>
+                      <th className="px-3 py-2 font-bold">Siap</th>
+                      <th className="px-3 py-2 font-bold">Lewat</th>
+                      <th className="w-40 px-3 py-2 font-bold">Kemajuan purata</th>
+                      <th className="px-3 py-2 font-bold">Kadar siap</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {units.map((unit) => (
+                      <tr key={unit.name} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 pr-3 font-bold">{unit.name}</td>
+                        <td className="px-3 py-2.5">{unit.total}</td>
+                        <td className="px-3 py-2.5 text-mint">{unit.done}</td>
+                        <td className="px-3 py-2.5 text-rose">{unit.late}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <Progress value={unit.progress} tone={unit.progress >= 70 ? "mint" : unit.progress >= 40 ? "cobalt" : "amber"} />
+                            <span className="w-9 text-right font-mono text-[11px] font-bold">{unit.progress}%</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] font-bold">{unit.rate}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+
+            <Card title="Status inisiatif">
+              <div className="flex flex-wrap gap-2">
+                {Object.keys(initiativeStatus).length === 0 && <Empty text="Belum ada inisiatif." />}
+                {Object.entries(initiativeStatus).map(([status, count]) => (
+                  <span key={status} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs">
+                    <Chip status={status} />
+                    <span className="font-bold">{count}</span>
+                  </span>
+                ))}
+              </div>
+            </Card>
+          </div>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Kalendar
+       * ------------------------------------------------------------------ */
+      function CalendarView({ legacy, tasks, milestones }) {
+        const [cursor, setCursor] = useState(startOfMonth(new Date()));
+        const [selected, setSelected] = useState(new Date());
+
+        const events = useMemo(() => {
+          const list = [];
+          legacy.rows.forEach((row) => {
+            if (row.baseline) list.push({ date: row.baseline, type: "Tarikh asal", title: row.title, tone: "amber", meta: row.department });
+            if (row.actual) list.push({ date: row.actual, type: "Siap sebenar", title: row.title, tone: "mint", meta: row.department });
+          });
+          tasks.forEach((task) => {
+            const date = parseDate(task.dueDate);
+            if (date) list.push({ date, type: "Tarikh akhir tugasan", title: task.title, tone: "cobalt", meta: task.department });
+          });
+          milestones.forEach((milestone) => {
+            const date = parseDate(milestone.forecastFinish || milestone.baselineFinish);
+            if (date) list.push({ date, type: "Milestone", title: milestone.title, tone: "violet", meta: milestone.department });
+          });
+          return list.sort((a, b) => a.date - b.date);
+        }, [legacy.rows, tasks, milestones]);
+
+        const monthStart = cursor;
+        const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
+        const firstWeekday = (monthStart.getDay() + 6) % 7;
+        const daysInMonth = monthEnd.getDate();
+        const cells = [];
+        for (let index = 0; index < firstWeekday; index += 1) cells.push(null);
+        for (let day = 1; day <= daysInMonth; day += 1) cells.push(new Date(cursor.getFullYear(), cursor.getMonth(), day));
+
+        const sameDay = (a, b) => a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+        const dayEvents = (date) => events.filter((event) => sameDay(event.date, date));
+        const selectedEvents = dayEvents(selected).sort((a, b) => a.title.localeCompare(b.title));
+        const monthEvents = events.filter((event) => event.date >= monthStart && event.date <= monthEnd);
+        const today = new Date();
+
+        const toneClass = { amber: "bg-amber", mint: "bg-mint", cobalt: "bg-cobalt", violet: "bg-violet-500" };
+
+        return (
+          <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+            <Card
+              title={cursor.toLocaleDateString("ms-MY", { month: "long", year: "numeric" })}
+              action={
+                <div className="flex items-center gap-1">
+                  <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold" aria-label="Bulan sebelumnya">‹</button>
+                  <button onClick={() => { const now = startOfMonth(new Date()); setCursor(now); setSelected(new Date()); }} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold">Hari ini</button>
+                  <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold" aria-label="Bulan seterusnya">›</button>
+                </div>
+              }
+            >
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                {["Is", "Se", "Ra", "Kh", "Ju", "Sa", "Ah"].map((day) => <span key={day}>{day}</span>)}
+              </div>
+              <div className="mt-1 grid grid-cols-7 gap-1">
+                {cells.map((date, index) => {
+                  if (!date) return <div key={"pad-" + index} />;
+                  const items = dayEvents(date);
+                  const isSelected = sameDay(date, selected);
+                  const isToday = sameDay(date, today);
+                  return (
+                    <button
+                      key={date.toISOString()}
+                      onClick={() => setSelected(date)}
+                      className={
+                        "flex h-16 flex-col rounded-lg border p-1 text-left transition " +
+                        (isSelected ? "border-cobalt bg-blue-50" : "border-slate-100 hover:border-slate-300 hover:bg-slate-50") +
+                        (isToday && !isSelected ? " ring-1 ring-rose/40" : "")
+                      }
+                      aria-label={date.toLocaleDateString("ms-MY", { day: "numeric", month: "long" }) + ", " + items.length + " acara"}
+                      aria-pressed={isSelected}
+                    >
+                      <span className={"text-[11px] font-bold " + (isToday ? "text-rose" : "text-slate-600")}>{date.getDate()}</span>
+                      <span className="mt-0.5 flex flex-wrap gap-0.5">
+                        {items.slice(0, 3).map((event, eventIndex) => (
+                          <span key={eventIndex} className={"h-1.5 w-1.5 rounded-full " + (toneClass[event.tone] || "bg-slate-400")} title={event.title} />
+                        ))}
+                        {items.length > 3 && <span className="text-[8px] font-bold text-slate-500">+{items.length - 3}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[11px] text-slate-600">
+                {[["amber", "Tarikh asal"], ["mint", "Siap sebenar"], ["cobalt", "Tugasan"], ["violet", "Milestone"]].map(([tone, label]) => (
+                  <span key={tone} className="flex items-center gap-1.5"><span className={"h-2 w-2 rounded-full " + toneClass[tone]} />{label}</span>
+                ))}
+              </div>
+            </Card>
+
+            <div className="space-y-4">
+              <Card title={selected.toLocaleDateString("ms-MY", { weekday: "long", day: "numeric", month: "long" })} action={<span className="text-[11px] text-slate-500">{selectedEvents.length} acara</span>}>
+                {selectedEvents.length === 0 ? (
+                  <Empty text="Tiada acara pada tarikh ini." />
+                ) : (
+                  <ul className="space-y-2">
+                    {selectedEvents.map((event, index) => (
+                      <li key={index} className="rounded-lg border border-slate-200 px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <span className={"h-2 w-2 rounded-full " + (toneClass[event.tone] || "bg-slate-400")} />
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{event.type}</span>
+                        </div>
+                        <p className="mt-1 text-sm font-bold leading-snug">{event.title}</p>
+                        <p className="text-[11px] text-slate-500">{event.meta}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              <Card title={"Acara bulan ini (" + monthEvents.length + ")"}>
+                {monthEvents.length === 0 ? (
+                  <Empty text="Tiada acara bulan ini." />
+                ) : (
+                  <ul className="max-h-80 space-y-1.5 overflow-y-auto scroll-thin">
+                    {monthEvents.map((event, index) => (
+                      <li key={index}>
+                        <button onClick={() => setSelected(event.date)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50">
+                          <span className="w-8 flex-none text-[11px] font-bold text-slate-500">{event.date.getDate()}</span>
+                          <span className={"h-1.5 w-1.5 flex-none rounded-full " + (toneClass[event.tone] || "bg-slate-400")} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-semibold">{event.title}</span>
+                            <span className="block text-[9px] uppercase tracking-wide text-slate-400">{event.type}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
+          </div>
         );
       }
 
@@ -1262,23 +1700,6 @@
 
       function Empty({ text }) {
         return <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-6 text-center text-xs text-slate-500">{text}</div>;
-      }
-
-      function ComingSoon({ view, onBack }) {
-        const copy = {
-          timeline: ["Timeline projek", "Gantt baseline vs unjuran vs sebenar dengan garis 'hari ini'."],
-          pencapaian: ["Pencapaian", "Sasaran sukuan vs sebenar mengikut unit dan trend."],
-          kalendar: ["Kalendar", "Tarikh akhir, milestone dan mesyuarat dalam satu paparan bulanan."],
-        }[view];
-        return (
-          <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">Fasa 2</p>
-            <h2 className="mt-2 text-xl font-extrabold">{copy[0]}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">{copy[1]}</p>
-            <p className="mt-3 text-xs text-slate-500">Paparan ini akan dibina dalam fasa seterusnya. Buat masa ini, data berkaitan boleh dilihat dalam Ringkasan dan Projek &amp; Skop.</p>
-            <button onClick={onBack} className="mt-5 rounded-lg bg-ink px-4 py-2 text-sm font-bold text-white">Kembali ke Ringkasan</button>
-          </div>
-        );
       }
 
       function Loading() {
