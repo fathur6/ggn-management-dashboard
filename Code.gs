@@ -473,12 +473,98 @@ function readLegacyProjects_(ss) {
     const updatedDate = clean_(legacyValue_(row, ['tarikh kemaskini', 'updated date', 'last updated', 'timestamp']));
     const progress = clean_(legacyValue_(row, ['kemajuan', 'progress', 'peratus kemajuan', '% kemajuan']));
     const notes = clean_(legacyValue_(row, ['catatan', 'nota', 'notes', 'remarks', 'remark']));
+    const priority = clean_(legacyValue_(row, ['kepentingan', 'keutamaan', 'priority', 'importance']));
     const sourceId = clean_(legacyValue_(row, ['id', 'project id', 'id projek'])) || 'STATUS-PROJEK-PPS-' + (index + 2);
     return {
       sourceId: sourceId, title: title, department: department, startDate: startDate, baselineDate: baselineDate, finishDate: finishDate, actualDate: actualDate, updatedDate: updatedDate,
-      progress: progress, notes: notes, migratable: !!(title && department), reason: title && department ? '' : 'Legacy project requires a title and department.'
+      progress: progress, notes: notes, priority: priority, migratable: !!(title && department), reason: title && department ? '' : 'Legacy project requires a title and department.'
     };
   });
+}
+
+/**
+ * Updates an existing row in the legacy sheet (`Status Projek PPS`).
+ * The browser never touches the sheet directly: the row is located from the
+ * same ordered read used by the dashboard, authority is checked against the
+ * project department, and every change is written to AuditLog.
+ */
+function updateLegacyProject(project) {
+  const identity = getSessionIdentity_();
+  return withWorkspaceLock_(identity, function(ss, actor) {
+    project = project || {};
+    const sourceId = required_(project.sourceId, 'sourceId');
+    const sheet = ss.getSheetByName('Status Projek PPS');
+    if (!sheet) throw new Error('The legacy sheet "Status Projek PPS" was not found in the workspace spreadsheet.');
+
+    const records = readLegacyProjects_(ss);
+    let position = -1;
+    records.forEach(function(record, index) { if (record.sourceId === sourceId) position = index; });
+    if (position === -1) throw new Error('Legacy project not found: ' + sourceId);
+    const record = records[position];
+    if (!record.migratable) throw new Error('This legacy row cannot be edited: ' + record.reason);
+    assertManagementAuthority_(actor, record.department, 'update legacy projects');
+
+    const values = sheet.getDataRange().getValues();
+    const header = values[0];
+    const rowNumbers = [];
+    for (let index = 1; index < values.length; index += 1) {
+      if (values[index].some(function(value) { return value !== ''; })) rowNumbers.push(index + 1);
+    }
+    const rowNumber = rowNumbers[position];
+    if (!rowNumber) throw new Error('Unable to resolve the spreadsheet row for ' + sourceId + '.');
+
+    const columns = legacyColumnMap_(header);
+    const updates = {};
+
+    if (project.progress !== undefined) {
+      const raw = Number(String(project.progress).replace('%', '').trim());
+      if (isNaN(raw) || raw < 0 || raw > 100) throw new Error('Kemajuan mesti antara 0 dan 100.');
+      updates.progress = Math.round(raw);
+    }
+    if (project.baselineDate !== undefined) updates.baselineDate = legacyDateValue_(project.baselineDate, 'Tarikh asal');
+    if (project.actualDate !== undefined) updates.actualDate = legacyDateValue_(project.actualDate, 'Tarikh sebenar');
+    if (project.notes !== undefined) updates.notes = clean_(project.notes);
+    if (project.priority !== undefined) updates.priority = clean_(project.priority);
+
+    const before = { progress: record.progress, baselineDate: record.baselineDate, actualDate: record.actualDate, notes: record.notes, priority: record.priority };
+    Object.keys(updates).forEach(function(key) {
+      const column = columns[key];
+      if (column) sheet.getRange(rowNumber, column).setValue(updates[key]);
+    });
+    writeAudit_(ss, 'LegacyProject', sourceId, 'UPDATED', '', '', identity, { before: before, after: updates, row: rowNumber });
+
+    return response_({ project: readLegacyProjects_(ss).filter(function(item) { return item.sourceId === sourceId; })[0] || record });
+  });
+}
+
+function legacyColumnMap_(header) {
+  const map = {};
+  const wanted = {
+    progress: ['kemajuan', 'progress', 'peratus kemajuan'],
+    baselineDate: ['tarikh asal', 'original date', 'baseline finish'],
+    actualDate: ['tarikh sebenar', 'actual date', 'actual finish'],
+    notes: ['catatan', 'nota', 'notes', 'remarks'],
+    priority: ['kepentingan', 'keutamaan', 'priority', 'importance']
+  };
+  Object.keys(wanted).forEach(function(key) {
+    wanted[key].forEach(function(alias) {
+      const target = normalizeLegacyHeader_(alias);
+      header.forEach(function(cell, index) {
+        if (map[key] === undefined && normalizeLegacyHeader_(cell) === target) map[key] = index + 1;
+      });
+    });
+  });
+  return map;
+}
+
+function legacyDateValue_(value, label) {
+  const text = clean_(value);
+  if (!text) return '';
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new Error(label + ' mesti dalam format YYYY-MM-DD.');
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (isNaN(date.getTime())) throw new Error(label + ' tidak sah.');
+  return date;
 }
 
 function legacyValue_(record, aliases) {
