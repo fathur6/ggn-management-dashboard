@@ -535,7 +535,9 @@
               ))}
             </nav>
             <div className="border-t border-slate-200 px-4 py-4">
-              {user.displayName && <p className="truncate text-xs font-bold">{user.displayName}</p>}
+              {user.displayName && user.displayName.trim().toLowerCase() !== String(user.email).trim().toLowerCase() && (
+                <p className="truncate text-xs font-bold">{user.displayName}</p>
+              )}
               <p className="truncate text-[11px] font-semibold text-slate-600" title={user.email}>{user.email}</p>
               <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
             </div>
