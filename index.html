@@ -177,6 +177,13 @@
         return new Date().toISOString().slice(0, 10);
       }
 
+      function isoValue(date) {
+        if (!date) return "";
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return date.getFullYear() + "-" + month + "-" + day;
+      }
+
       function daysUntil(date) {
         if (!date) return null;
         return Math.round((date.getTime() - Date.now()) / 86400000);
@@ -322,6 +329,7 @@
         const [selectedTask, setSelectedTask] = useState(null);
         const [selectedInitiative, setSelectedInitiative] = useState(null);
         const [selectedPerson, setSelectedPerson] = useState(null);
+        const [selectedLegacy, setSelectedLegacy] = useState(null);
         const [showTaskForm, setShowTaskForm] = useState(false);
         const [showInitiativeForm, setShowInitiativeForm] = useState(false);
         const [showPersonForm, setShowPersonForm] = useState(false);
@@ -378,7 +386,7 @@
         const shared = {
           data, tasks, initiatives, milestones, people, legacy, busy, run,
           department, setDepartment, canManage, setError,
-          openTask: setSelectedTask, openInitiative: setSelectedInitiative, openPerson: setSelectedPerson,
+          openTask: setSelectedTask, openInitiative: setSelectedInitiative, openPerson: setSelectedPerson, openLegacy: setSelectedLegacy,
           newTask: () => setShowTaskForm(true), newInitiative: () => setShowInitiativeForm(true), newPerson: () => setShowPersonForm(true),
           transition,
         };
@@ -394,6 +402,7 @@
               setSelectedTask(null);
               setSelectedInitiative(null);
               setSelectedPerson(null);
+              setSelectedLegacy(null);
               setShowTaskForm(false);
               setShowInitiativeForm(false);
               setShowPersonForm(false);
@@ -445,6 +454,15 @@
                 onSave={(payload) => run(() => callServer("updateInitiative", payload), "Inisiatif dikemas kini").then(() => setSelectedInitiative(null))}
                 onAddTask={() => { setSelectedInitiative(null); setShowTaskForm(true); }}
                 onOpenTask={(task) => { setSelectedInitiative(null); setSelectedTask(task); }}
+              />
+            )}
+            {selectedLegacy && (
+              <LegacyDrawer
+                project={selectedLegacy}
+                canManage={canManage}
+                busy={busy}
+                onClose={() => setSelectedLegacy(null)}
+                onSave={(payload) => run(() => callServer("updateLegacyProject", payload), "Projek legasi dikemas kini").then(() => setSelectedLegacy(null))}
               />
             )}
             {selectedPerson && (
@@ -717,7 +735,7 @@
       /* ------------------------------------------------------------------ *
        * Projek & Skop
        * ------------------------------------------------------------------ */
-      function Projects({ legacy, initiatives, tasks, department, setDepartment, canManage, newInitiative, newTask, openInitiative, openTask }) {
+      function Projects({ legacy, initiatives, tasks, department, setDepartment, canManage, newInitiative, newTask, openInitiative, openTask, openLegacy }) {
         const [tab, setTab] = useState("legasi");
         const [query, setQuery] = useState("");
         const rows = department === "Semua Jabatan" ? legacy.rows : legacy.rows.filter((row) => row.department === department);
@@ -760,17 +778,17 @@
               )}
             </section>
 
-            {tab === "legasi" && <LegacyTable rows={filteredLegacy} />}
+            {tab === "legasi" && <LegacyTable rows={filteredLegacy} onOpen={openLegacy} />}
             {tab === "inisiatif" && <InitiativeList rows={filteredInitiatives} onOpen={openInitiative} canManage={canManage} />}
             {tab === "tugasan" && <TaskBoard tasks={tasks} onOpen={openTask} empty="Belum ada tugasan. Tambah tugasan atau gunakan tab Inisiatif." />}
           </div>
         );
       }
 
-      function LegacyTable({ rows }) {
+      function LegacyTable({ rows, onOpen }) {
         if (!rows.length) return <Empty text="Tiada projek legasi dalam paparan ini." />;
         return (
-          <Card title="Projek legasi" action={<span className="text-[11px] text-slate-500">Sumber: Status Projek PPS (baca sahaja)</span>}>
+          <Card title="Projek legasi" action={<span className="text-[11px] text-slate-500">Sumber: Status Projek PPS · klik baris untuk butiran</span>}>
             <div className="scroll-hint overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className="text-[10px] uppercase tracking-wider text-slate-500">
@@ -785,7 +803,15 @@
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rows.map((row) => (
-                    <tr key={row.sourceId} className="hover:bg-slate-50/70">
+                    <tr
+                      key={row.sourceId}
+                      onClick={() => onOpen && onOpen(row)}
+                      onKeyDown={(event) => { if (onOpen && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(row); } }}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={"Buka butiran " + row.title}
+                      className="cursor-pointer hover:bg-slate-50"
+                    >
                       <td className="py-2.5 pr-3">
                         <p className="font-bold leading-tight">{row.title}</p>
                         {row.notes && <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{row.notes}</p>}
@@ -1474,6 +1500,109 @@
                 {!milestones.length && <li className="text-[11px] text-slate-400">Belum ada milestone.</li>}
               </ul>
             </section>
+          </Drawer>
+        );
+      }
+
+      function LegacyDrawer({ project, canManage, busy, onClose, onSave }) {
+        const [form, setForm] = useState({
+          progress: project.progressValue,
+          baselineDate: isoValue(project.baseline),
+          actualDate: isoValue(project.actual),
+          notes: project.notes || "",
+          priority: project.priority || "",
+        });
+        const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+        const dirty =
+          Number(form.progress) !== Number(project.progressValue) ||
+          form.baselineDate !== isoValue(project.baseline) ||
+          form.actualDate !== isoValue(project.actual) ||
+          form.notes !== (project.notes || "") ||
+          form.priority !== (project.priority || "");
+
+        return (
+          <Drawer title="Butiran projek legasi" onClose={onClose}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip status={project.status} />
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">{project.department}</span>
+              <span className="font-mono text-[10px] text-slate-400">{project.sourceId}</span>
+            </div>
+            <h2 className="mt-2 text-xl font-extrabold leading-snug">{project.title}</h2>
+            <p className="mt-1 text-[11px] text-slate-500">Sumber: sheet Status Projek PPS</p>
+
+            <dl className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
+              <Detail label="Kemajuan" value={project.progressValue + "%"} />
+              <Detail label="Keutamaan" value={project.priority} />
+              <Detail label="Tarikh mula" value={monthLabel(project.start)} />
+              <Detail label="Tarikh asal siap" value={monthLabel(project.baseline)} />
+              <Detail label="Tarikh siap (unjuran)" value={monthLabel(parseDate(project.finishDate))} />
+              <Detail label="Siap sebenar" value={monthLabel(project.actual)} />
+              <Detail label="Dikemas kini" value={project.updatedDate} />
+              <Detail label="Rujukan" value={project.sourceId} />
+            </dl>
+
+            <section className="mt-5">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Catatan</h3>
+              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">{project.notes || "Tiada catatan."}</p>
+            </section>
+
+            {canManage ? (
+              <section className="mt-6 rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold">Edit projek</h3>
+                  <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">Direkod dalam AuditLog</span>
+                </div>
+                <div className="mt-3 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Kemajuan (%)" required>
+                      <input type="number" min="0" max="100" value={form.progress} onChange={(event) => set("progress", event.target.value)} className="field" />
+                    </Field>
+                    <Field label="Keutamaan">
+                      <input list="legacy-priority" value={form.priority} onChange={(event) => set("priority", event.target.value)} className="field" placeholder="Penting & Segera" />
+                      <datalist id="legacy-priority">
+                        <option value="Penting & Segera" />
+                        <option value="Penting" />
+                        <option value="Sederhana" />
+                        <option value="Rendah" />
+                      </datalist>
+                    </Field>
+                    <Field label="Tarikh asal siap">
+                      <input type="date" value={form.baselineDate} onChange={(event) => set("baselineDate", event.target.value)} className="field" />
+                    </Field>
+                    <Field label="Siap sebenar">
+                      <input type="date" value={form.actualDate} onChange={(event) => set("actualDate", event.target.value)} className="field" />
+                    </Field>
+                  </div>
+                  <Field label="Catatan">
+                    <textarea rows="3" value={form.notes} onChange={(event) => set("notes", event.target.value)} className="field" />
+                  </Field>
+                  <p className="text-[11px] leading-5 text-slate-500">Kosongkan tarikh siap sebenar jika projek belum selesai. Status Lewat / Berisiko / Siap dikira semula secara automatik.</p>
+                  <div className="flex justify-end gap-2">
+                    <button onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                    <button
+                      disabled={busy || !dirty}
+                      onClick={() =>
+                        onSave({
+                          sourceId: project.sourceId,
+                          progress: form.progress,
+                          baselineDate: form.baselineDate,
+                          actualDate: form.actualDate,
+                          notes: form.notes,
+                          priority: form.priority,
+                        })
+                      }
+                      className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {busy ? "Menyimpan..." : "Simpan perubahan"}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <p className="mt-6 rounded-lg bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">
+                Anda boleh melihat butiran sahaja. Hanya PPS Admin atau Ketua Jabatan bagi jabatan ini boleh mengemas kini projek legasi.
+              </p>
+            )}
           </Drawer>
         );
       }
