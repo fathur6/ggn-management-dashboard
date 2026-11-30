@@ -40,9 +40,14 @@ The dashboard database id is **not** stored in this repository. Configure it onc
 
 `Code.gs` resolves the id via `getExecutionSpreadsheetId_()`. A legacy fallback constant remains temporarily and should be deleted once `SPREADSHEET_ID` is verified in production.
 
-### Sheet access requirement
+### Sign-in and sheet access
 
-`appsscript.json` deploys the web app with `executeAs: USER_ACCESSING`, so **every dashboard user must have at least Editor access to the spreadsheet** (Viewer is enough for `VIEWER` role accounts). Grant access through a Google Group to avoid maintaining individual shares. Note that direct edits inside the sheet bypass the `AuditLog`, which only records writes made through the web app.
+`appsscript.json` deploys the web app with `executeAs: USER_DEPLOYING` and `access: ANYONE`, matching the `ggn-programme-monitoring` project:
+
+- The signed-in Google account is the identity (`Session.getActiveUser().getEmail()`). There is no password, directory dropdown or OAuth client secret.
+- `resolveAccess_()` blocks sessions without a Google identity and any account outside **@unisza.edu.my**, rendering `AccessDenied.html` with a "Pilih akaun Google UniSZA" button.
+- Because the script runs as the deploying account, **users no longer need Editor access to the spreadsheet** — only the deploying account does.
+- Access by role is still enforced against the `People` sheet (active flag, role, department), and every write stays in `AuditLog` with the real user's e-mail.
 
 ## 🌐 Dashboard Features
 * **Role-Based Access Control (RBAC):** Separate views for General Staff (Read-only) and PPS Admins (Full Access).

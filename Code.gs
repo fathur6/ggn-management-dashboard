@@ -24,6 +24,7 @@ function getExecutionSpreadsheetId_() {
 function openExecutionSpreadsheet_() {
   return SpreadsheetApp.openById(getExecutionSpreadsheetId_());
 }
+const ALLOWED_DOMAIN_ = 'unisza.edu.my';
 const ROLES_ = ['PPS_ADMIN', 'DEPARTMENT_LEAD', 'STAFF', 'VIEWER'];
 const TASK_STATUSES_ = ['Draft', 'Planned', 'In Progress', 'Blocked', 'At Risk', 'Submitted', 'Accepted', 'Closed'];
 const SHEETS_ = {
@@ -35,9 +36,72 @@ const SHEETS_ = {
   AuditLog: ['auditId', 'entityType', 'entityId', 'action', 'previousVersion', 'newVersion', 'actorEmail', 'actorRole', 'timestamp', 'detailsJson']
 };
 
+/**
+ * Google sign-in gate.
+ *
+ * The web app runs as the deploying account (USER_DEPLOYING) and is open to
+ * anyone, so the signed-in Google account is the only identity source. No
+ * password, no directory dropdown and no OAuth client secret are stored.
+ * Only accounts in the UniSZA Workspace domain reach the workspace.
+ */
+function signedInEmail_() {
+  let email = '';
+  try { email = Session.getActiveUser().getEmail(); } catch (error) { email = ''; }
+  return clean_(email).toLowerCase();
+}
+
+function isAllowedEmail_(email) {
+  const value = clean_(email).toLowerCase();
+  return value.slice(-(ALLOWED_DOMAIN_.length + 1)) === '@' + ALLOWED_DOMAIN_;
+}
+
+function resolveAccess_() {
+  const email = signedInEmail_();
+  if (!email) {
+    return {
+      ok: false,
+      reason: 'no_session',
+      message: 'Pelayar ini tidak memberikan identiti Google. Buka pautan sistem dalam pelayar yang sudah log masuk dengan akaun @' + ALLOWED_DOMAIN_ + '.'
+    };
+  }
+  if (!isAllowedEmail_(email)) {
+    return { ok: false, reason: 'wrong_domain', email: email, message: 'Akaun ' + email + ' bukan akaun @' + ALLOWED_DOMAIN_ + '.' };
+  }
+  try {
+    const sheet = openExecutionSpreadsheet_().getSheetByName('People');
+    if (sheet) {
+      const person = findPerson_(sheet, email);
+      if (person && person.active === false) {
+        return { ok: false, reason: 'inactive', email: email, message: 'Akaun ' + email + ' tidak aktif dalam ruang kerja PPS. Hubungi PPS Admin.' };
+      }
+    }
+  } catch (error) {
+    // Workspace not initialised yet: let the app show its setup screen.
+  }
+  return { ok: true, email: email };
+}
+
 function doGet() {
+  const access = resolveAccess_();
+  if (!access.ok) return renderAccessDenied_(access);
   return HtmlService.createTemplateFromFile('index').evaluate()
     .setTitle('Pelan Taktikal PPS')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+function renderAccessDenied_(access) {
+  const deploymentUrl = ScriptApp.getService().getUrl();
+  const template = HtmlService.createTemplateFromFile('AccessDenied');
+  template.title = access.reason === 'no_session' ? 'Sesi Google tidak dikesan'
+    : access.reason === 'inactive' ? 'Akaun tidak aktif'
+    : 'Akaun tidak dibenarkan';
+  template.message = access.message;
+  template.email = access.email || '';
+  template.retryUrl = deploymentUrl;
+  template.signInUrl = 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(deploymentUrl);
+  return template.evaluate()
+    .setTitle('Pelan Taktikal PPS — Akses')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
@@ -642,8 +706,9 @@ function getConfiguredAdminEmails_() {
 }
 
 function getSessionIdentity_() {
-  const email = clean_(Session.getActiveUser().getEmail()).toLowerCase();
-  if (!email) throw new Error('Google identity is unavailable. Deploy the web app as "User accessing the web app" and require Google sign-in.');
+  const email = signedInEmail_();
+  if (!email) throw new Error('Identiti Google tidak tersedia. Buka pautan sistem dalam pelayar yang sudah log masuk dengan akaun @' + ALLOWED_DOMAIN_ + '.');
+  if (!isAllowedEmail_(email)) throw new Error('Akaun ' + email + ' bukan akaun @' + ALLOWED_DOMAIN_ + '.');
   return { email: email };
 }
 
