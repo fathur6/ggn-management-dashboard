@@ -110,7 +110,7 @@
       function friendlyError(message) {
         const text = String(message || "");
         if (/do(es)? not have permission|you need permission|permission to access|access denied|not authorised|not authorized/i.test(text)) {
-          return "Akaun anda tiada akses kepada spreadsheet database. Minta PPS Admin beri akses Editor (atau Viewer) pada fail itu, kemudian muat semula.";
+          return "Ruang kerja tidak dapat membaca spreadsheet database. Biasanya akaun deployer kehilangan akses Editor pada fail itu — hubungi PPS Admin, kemudian muat semula.";
         }
         if (/Spreadsheet.*not found|Cannot open spreadsheet/i.test(text)) {
           return "Spreadsheet database tidak dapat dibuka. Semak nilai Script Property SPREADSHEET_ID (Apps Script → Project Settings).";
@@ -1907,7 +1907,7 @@
               <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose">Akses atau konfigurasi</p>
               <h1 className="mt-2 text-xl font-extrabold">Ruang kerja tidak dapat dibuka</h1>
               <p className="mt-3 text-sm leading-6 text-slate-600">{error || "Sila cuba lagi."}</p>
-              <p className="mt-2 text-xs leading-5 text-slate-500">Jika mesej menyebut kebenaran fail, pastikan akaun anda mempunyai akses Editor kepada spreadsheet database.</p>
+              <p className="mt-2 text-xs leading-5 text-slate-500">Pastikan anda log masuk dengan akaun @unisza.edu.my yang berdaftar dalam jadual People. Jika masalah berterusan, hubungi PPS Admin.</p>
               <button onClick={onRetry} className="mt-5 rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">Cuba semula</button>
             </div>
           </div>
