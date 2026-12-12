@@ -1955,7 +1955,7 @@
       function PositionCard({ node, counts, onOpen, onAssign }) {
         const position = node.position;
         const appointment = node.appointment;
-        const name = appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong";
+        const name = appointment && (appointment.displayName || appointment.email) ? (appointment.displayName || appointment.email) : "Jawatan kosong";
         const initials = (position && position.titleMY ? position.titleMY : "?").slice(0, 1).toUpperCase();
         return (
           <div className={"rounded-xl border bg-white p-3 shadow-sm transition hover:shadow-md " + (appointment && appointment.displayName ? "border-slate-200" : "border-dashed border-amber-300 bg-amber-50/30")}>

@@ -1047,6 +1047,63 @@ function isActiveRow_(row) {
   return row.isActive === true || String(row.isActive).toLowerCase() === 'true';
 }
 
+/**
+ * Administrative appointment endpoint.
+ * Idempotent: appointing the same person to the same position in the same
+ * department is a no-op. A different officer replaces the current holder and
+ * the previous appointment is deactivated, never deleted.
+ */
+function appointOfficer(payload) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melantik pegawai.');
+  payload = payload || {};
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const position = orgFind_(readOrgTable_(ss, 'Positions'), 'positionCode', required_(payload.positionCode, 'positionCode'));
+    const department = orgFind_(readOrgTable_(ss, 'Departments'), 'departmentCode', required_(payload.departmentCode, 'departmentCode'));
+    if (!position) throw new Error('Jawatan tidak dijumpai: ' + payload.positionCode);
+    if (!department) throw new Error('Jabatan tidak dijumpai: ' + payload.departmentCode);
+    const email = email_(payload.email, 'email');
+    const person = findPerson_(ss.getSheetByName('People'), email);
+    if (!person) throw new Error('E-mel ' + email + ' tiada dalam jadual People.');
+    if (!person.active) throw new Error('Akaun ' + email + ' tidak aktif dalam People.');
+
+    const sheet = ss.getSheetByName('Appointments');
+    const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+    let current = null;
+    rows.forEach(function(entry) {
+      const sameSlot = clean_(entry.record.positionId) === clean_(position.positionId) && clean_(entry.record.departmentId) === clean_(department.departmentId);
+      if (!sameSlot || !isActiveRow_(entry.record)) return;
+      if (clean_(entry.record.userId).toLowerCase() === email) { current = entry.record; return; }
+      orgReplace_(ss, 'Appointments', entry.row, Object.assign({}, entry.record, { isActive: false, effectiveTo: payload.effectiveTo || isoToday_(), updatedAt: now_() }));
+      writeAudit_(ss, 'Appointment', entry.record.appointmentId, 'REPLACED', '', '', context.identity, { from: entry.record.userId, to: email, positionCode: position.positionCode });
+    });
+    if (current) return response_({ appointment: current, unchanged: true });
+
+    const now = now_();
+    const record = {
+      appointmentId: newId_('APPOINTMENT'), userId: email, positionId: position.positionId, departmentId: department.departmentId,
+      appointmentType: clean_(payload.appointmentType) || 'PERMANENT',
+      effectiveFrom: clean_(payload.effectiveFrom), effectiveTo: clean_(payload.effectiveTo),
+      isActive: true, createdAt: now, updatedAt: now
+    };
+    orgAppend_(ss, 'Appointments', record);
+    writeAudit_(ss, 'Appointment', record.appointmentId, 'CREATED', '', 1, context.identity, {
+      positionCode: position.positionCode, departmentCode: department.departmentCode, email: email
+    });
+    return response_({ appointment: record });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function isoToday_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
 function getOrganisationBootstrap() {
   const context = orgIdentity_();
   const ss = context.ss;
