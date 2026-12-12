@@ -1570,6 +1570,137 @@ function addOperationalTaskComment(taskId, message) {
   return response_({ comment: comment });
 }
 
+/* ------------------------------------------------------------------ *
+ * Task attachments (Google Drive)
+ *
+ * Files live under DRIVE_ATTACHMENT_ROOT_ID_, one sub-folder per task code.
+ * The issuer, the accountable recipient and PPS_ATTACHMENT_READER_ are added
+ * as viewers, so access follows the task rather than the file owner.
+ * ------------------------------------------------------------------ */
+
+const DRIVE_ATTACHMENT_ROOT_ID_ = '15y5LClTLFR13b9SH58tdO3mp7t7IvT0k';
+const PPS_ATTACHMENT_READER_ = 'pps@unisza.edu.my';
+const ATTACHMENT_MAX_BYTES_ = 6 * 1024 * 1024;
+
+function assertTaskParticipant_(view, context) {
+  const isManager = context.role === 'PPS_ADMIN';
+  if (!view.isIssuer && !view.isRecipient && !isManager) {
+    throw new Error('Anda bukan peserta tugasan ini.');
+  }
+}
+
+function taskAttachmentFolder_(taskCode, create) {
+  const root = DriveApp.getFolderById(DRIVE_ATTACHMENT_ROOT_ID_);
+  const existing = root.getFoldersByName(taskCode);
+  if (existing.hasNext()) return existing.next();
+  if (!create) return null;
+  return root.createFolder(taskCode);
+}
+
+function shareWithTaskAudience_(file, view) {
+  const readers = [view.issuerUserId, view.assignment ? view.assignment.recipientUserId : '', PPS_ATTACHMENT_READER_];
+  const seen = {};
+  readers.forEach(function(reader) {
+    const email = clean_(reader).toLowerCase();
+    if (!email || seen[email]) return;
+    seen[email] = true;
+    try {
+      file.addViewer(email);
+    } catch (error) {
+      // Google may refuse external or unknown accounts; the upload still succeeds.
+    }
+  });
+}
+
+/** Health check for the attachment folder; admin only, read-only. */
+function checkAttachmentStorage() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menyemak storan lampiran.');
+  try {
+    const root = DriveApp.getFolderById(DRIVE_ATTACHMENT_ROOT_ID_);
+    return response_({
+      ok: true, folderName: root.getName(), folderUrl: root.getUrl(),
+      subFolders: root.getFolders().hasNext() ? 'ada' : 'kosong',
+      reader: PPS_ATTACHMENT_READER_
+    });
+  } catch (error) {
+    return { ok: false, error: String(error && error.message || error) };
+  }
+}
+
+function uploadTaskAttachment(payload) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const taskId = required_(payload.taskId, 'taskId');
+  const tasks = loadOperationalTasks_(ss);
+  const task = orgFind_(tasks, 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  assertTaskParticipant_(view, context);
+  if (clean_(task.recordState) === 'CANCELLED') throw new Error('Tugasan dibatalkan; lampiran tidak diterima.');
+
+  const data = clean_(payload.dataBase64);
+  if (!data) throw new Error('Tiada fail diterima.');
+  if (data.length > ATTACHMENT_MAX_BYTES_ * 1.4) throw new Error('Saiz fail melebihi had 6 MB.');
+  const fileName = required_(payload.fileName, 'fileName').slice(0, 180);
+  const mimeType = clean_(payload.mimeType) || 'application/octet-stream';
+  const bytes = Utilities.base64Decode(data);
+
+  const folder = taskAttachmentFolder_(task.taskCode, true);
+  const file = folder.createFile(Utilities.newBlob(bytes, mimeType, fileName));
+  file.setDescription('GGN ' + task.taskCode + ' · dimuat naik oleh ' + context.identity.email + ' pada ' + now_());
+  shareWithTaskAudience_(file, view);
+  writeAudit_(ss, 'OperationalTask', taskId, 'ATTACHMENT_ADDED', '', '', context.identity, {
+    fileId: file.getId(), fileName: fileName, size: bytes.length
+  });
+  return response_({
+    attachment: {
+      fileId: file.getId(), fileName: file.getName(), mimeType: mimeType,
+      url: file.getUrl(), size: bytes.length, uploadedBy: context.identity.email, uploadedAt: now_()
+    }
+  });
+}
+
+function getTaskAttachments(taskId) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', required_(taskId, 'taskId'));
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  assertTaskParticipant_(view, context);
+  const folder = taskAttachmentFolder_(task.taskCode, false);
+  if (!folder) return response_({ attachments: [] });
+  const files = folder.getFiles();
+  const attachments = [];
+  while (files.hasNext() && attachments.length < 100) {
+    const file = files.next();
+    attachments.push({
+      fileId: file.getId(), fileName: file.getName(), mimeType: file.getMimeType(),
+      url: file.getUrl(), size: file.getSize(), uploadedAt: file.getDateCreated().toISOString()
+    });
+  }
+  attachments.sort(function(a, b) { return new Date(b.uploadedAt) - new Date(a.uploadedAt); });
+  return response_({ attachments: attachments, folderUrl: folder.getUrl() });
+}
+
+function deleteTaskAttachment(taskId, fileId) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', required_(taskId, 'taskId'));
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  const canDelete = view.isIssuer || context.role === 'PPS_ADMIN';
+  if (!canDelete) throw new Error('Hanya pemberi arahan atau PPS Admin boleh memadam lampiran.');
+  const file = DriveApp.getFileById(required_(fileId, 'fileId'));
+  file.setTrashed(true);
+  writeAudit_(ss, 'OperationalTask', taskId, 'ATTACHMENT_REMOVED', '', '', context.identity, { fileId: fileId });
+  return response_({ removed: true });
+}
+
 function getOrganisationalNotifications() {
   const context = orgIdentity_();
   const ss = context.ss;

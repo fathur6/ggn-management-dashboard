@@ -116,6 +116,9 @@
         if (/Spreadsheet.*not found|Cannot open spreadsheet/i.test(text)) {
           return "Spreadsheet database tidak dapat dibuka. Semak nilai Script Property SPREADSHEET_ID (Apps Script → Project Settings).";
         }
+        if (/permission to call DriveApp|Authorization is required|you do not have permission|needs authorization|requires authorization/i.test(text)) {
+          return "Ciri lampiran memerlukan kebenaran Google Drive. PPS Admin perlu buka editor Apps Script dan jalankan mana-mana fungsi sekali untuk memberi kebenaran, kemudian cuba lagi.";
+        }
         if (/Script function not found/i.test(text)) {
           return "Fungsi pelayan tidak dijumpai. Pastikan versi terbaharu telah di-deploy (clasp push) dan muat semula halaman.";
         }
@@ -2625,6 +2628,40 @@
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState("");
         const [reason, setReason] = useState("");
+        const [attachments, setAttachments] = useState([]);
+        const [uploading, setUploading] = useState(false);
+
+        const loadAttachments = async function () {
+          try {
+            const result = await callServer("getTaskAttachments", task.taskId);
+            setAttachments(result.attachments || []);
+          } catch (err) { /* Drive may not be authorised yet */ }
+        };
+        useEffect(function () { loadAttachments(); }, [task.taskId]);
+
+        const uploadFile = function (event) {
+          const file = event.target.files && event.target.files[0];
+          if (!file) return;
+          if (file.size > 6 * 1024 * 1024) { setError("Saiz fail melebihi 6 MB."); return; }
+          setUploading(true); setError("");
+          const reader = new FileReader();
+          reader.onload = async function () {
+            try {
+              const base64 = String(reader.result).split(",")[1];
+              await callServer("uploadTaskAttachment", { taskId: task.taskId, fileName: file.name, mimeType: file.type, dataBase64: base64 });
+              await loadAttachments();
+            } catch (err) { setError(friendlyError(err.message)); }
+            finally { setUploading(false); event.target.value = ""; }
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const removeAttachment = async function (fileId) {
+          setUploading(true);
+          try { await callServer("deleteTaskAttachment", task.taskId, fileId); await loadAttachments(); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setUploading(false); }
+        };
 
         const act = async function (fn) {
           setBusy(true); setError("");
@@ -2694,6 +2731,30 @@
                 <button disabled={busy || !reason.trim()} onClick={function () { act(async function () { await callServer("reopenOperationalTask", task.taskId, reason, task.version); setReason(""); }); }} className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Buka semula</button>
               </section>
             )}
+
+            <section className="mt-4 rounded-xl border border-slate-200 p-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold">Lampiran ({attachments.length})</h3>
+                <label className={"cursor-pointer rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white " + (uploading ? "opacity-50" : "")}>
+                  {uploading ? "Memuat naik..." : "+ Lampiran"}
+                  <input type="file" className="hidden" onChange={uploadFile} disabled={uploading} />
+                </label>
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {attachments.map(function (item) {
+                  return (
+                    <li key={item.fileId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[11px] font-bold text-cobalt underline">{item.fileName}</a>
+                      <span className="text-[10px] text-slate-500">{Math.max(1, Math.round(Number(item.size || 0) / 1024))} KB</span>
+                      {(task.isIssuer || role === "PPS_ADMIN") && (
+                        <button onClick={function () { removeAttachment(item.fileId); }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                      )}
+                    </li>
+                  );
+                })}
+                {!attachments.length && <li className="text-[11px] text-slate-400">Belum ada lampiran. Fail akan dikongsi dengan pemberi arahan, penerima dan pps@unisza.edu.my.</li>}
+              </ul>
+            </section>
 
             <section className="mt-4">
               <h3 className="text-sm font-bold">Perbincangan ({detail.comments.length})</h3>
