@@ -1142,14 +1142,26 @@ function loadOperationalTasks_(ss) {
   });
 }
 
+/** Sheets may store an ISO date string as a Date; normalise back to YYYY-MM-DD. */
+function sheetDateIso_(value) {
+  if (!value) return '';
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    if (isNaN(value.getTime())) return '';
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  const text = clean_(value);
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : text;
+}
+
 function deadlineHealth_(task) {
   const status = clean_(task.status);
-  const dueDate = clean_(task.dueDate);
+  const dueDate = sheetDateIso_(task.dueDate);
   if (!dueDate) return 'NO_DEADLINE';
   const dueTime = clean_(task.dueTime) || '23:59';
   const due = new Date(dueDate + 'T' + (dueTime.length === 5 ? dueTime : '23:59') + ':00+08:00');
   if (isNaN(due.getTime())) return 'NO_DEADLINE';
-  const completedAt = clean_(task.completedAt);
+  const completedAt = task.completedAt;
   if (status === 'COMPLETED') {
     if (!completedAt) return 'COMPLETED';
     return new Date(completedAt) <= due ? 'COMPLETED_ON_TIME' : 'COMPLETED_LATE';
@@ -1172,7 +1184,7 @@ function taskView_(task, me, peopleByEmail) {
     issuerUserId: clean_(task.issuerUserId).toLowerCase(), issuerName: task.issuerNameSnapshot, issuerPosition: task.issuerPositionSnapshot,
     issuerDepartmentId: task.issuerDepartmentId, ownerDepartmentId: task.ownerDepartmentId,
     relatedProjectId: task.relatedProjectId, parentTaskId: task.parentTaskId,
-    priority: task.priority || 'NORMAL', issuedAt: task.issuedAt, dueDate: task.dueDate, dueTime: task.dueTime,
+    priority: task.priority || 'NORMAL', issuedAt: task.issuedAt, dueDate: sheetDateIso_(task.dueDate), dueTime: task.dueTime,
     status: task.status, progress: Number(task.progress || 0), recordState: task.recordState || 'PUBLISHED',
     completedAt: task.completedAt, completedBy: task.completedBy,
     createdAt: task.createdAt, updatedAt: task.updatedAt, version: Number(task.version || 1),
