@@ -57,6 +57,11 @@ or by calling `migrateOrganisationModel()`.
   names are returned in `report.unmatched` for the administrator to complete.
   No e-mail addresses are invented and no fictional tasks are created.
 
+After seeding, positions are appointed through `appointOfficer({ positionCode,
+departmentCode, email })`. It is idempotent per position+department; replacing
+an officer deactivates the previous appointment (never deletes it) and audits
+both sides.
+
 Rollback: delete the nine `Departments … OpNotifications` sheets. Nothing else
 is modified, so the tactical application keeps working.
 
@@ -97,6 +102,13 @@ spoof it.
 * Task and assignment rows are written together; assignment status/progress is
   the authoritative execution record and is mirrored to the task row by one
   service path.
+
+## Production state (2026-12-12)
+
+Migration run on the production spreadsheet: 3 departments, 8 positions,
+10 chart nodes created. Seven officers were appointed across ten
+position/department slots, and their `People.displayName` values were filled in
+(they were previously blank). No task records were seeded.
 
 ## Verification performed
 
