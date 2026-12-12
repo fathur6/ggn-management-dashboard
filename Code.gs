@@ -757,6 +757,8 @@ function optionalIsoDate_(value, name) { if (!clean_(value)) return ''; if (!/^\
 function newId_(prefix) { return prefix + '-' + Utilities.getUuid(); }
 function now_() { return new Date().toISOString(); }
 function response_(payload) { return Object.assign({ ok: true }, payload); }
+/** Coerces a value into plain JSON-safe data (no Date, NaN, undefined, cycles). */
+function jsonSafe_(value) { return JSON.parse(JSON.stringify(value === undefined ? null : value)); }
 
 /* ==================================================================== *
  * Organisasi & Tugasan — operational organisation and task coordination
@@ -1266,7 +1268,7 @@ function getOperationalTasks(options) {
   views.forEach(function(view) { view.departmentName = departments[view.ownerDepartmentId] ? departments[view.ownerDepartmentId].nameMY : ''; });
   const rank = { OVERDUE: 0, DUE_TODAY: 1, DUE_SOON: 2, ON_TRACK: 3, COMPLETED_LATE: 4, COMPLETED_ON_TIME: 5, CANCELLED: 6, NO_DEADLINE: 7 };
   views.sort(function(a, b) { return (rank[a.deadlineHealth] === undefined ? 9 : rank[a.deadlineHealth]) - (rank[b.deadlineHealth] === undefined ? 9 : rank[b.deadlineHealth]); });
-  return response_({ tasks: views });
+  return response_({ tasks: jsonSafe_(views) });
 }
 
 function getOperationalTaskDetail(taskId) {
@@ -1287,20 +1289,20 @@ function getOperationalTaskDetail(taskId) {
     .filter(function(entry) { return clean_(entry.taskId) === clean_(taskId); })
     .sort(function(a, b) { return new Date(a.updatedAt) - new Date(b.updatedAt); });
   return response_({
-    task: view,
+    task: jsonSafe_(view),
     comments: comments.map(function(comment) {
       return {
         commentId: comment.commentId, authorName: comment.authorNameSnapshot, authorPosition: comment.authorPositionSnapshot,
         authorUserId: clean_(comment.authorUserId).toLowerCase(), message: comment.message, createdAt: comment.createdAt
       };
     }),
-    history: history.map(function(entry) {
+    history: jsonSafe_(history.map(function(entry) {
       return {
         historyId: entry.historyId, previousStatus: entry.previousStatus, newStatus: entry.newStatus,
         previousProgress: entry.previousProgress, newProgress: entry.newProgress,
         updateNote: entry.updateNote, updatedBy: entry.updatedBy, updatedAt: entry.updatedAt
       };
-    })
+    }))
   });
 }
 
@@ -1328,7 +1330,7 @@ function createOperationalTask(payload) {
   const requestKey = clean_(payload.requestKey);
   if (requestKey) {
     const existing = orgFind_(readOrgTable_(ss, 'OpTasks'), 'requestKey', requestKey);
-    if (existing) return response_({ task: taskView_(Object.assign({}, existing, { assignments: readOrgTable_(ss, 'OpTaskAssignments').filter(function(a) { return clean_(a.taskId) === clean_(existing.taskId); }) }), { email: context.identity.email }, {}), duplicate: true });
+    if (existing) return response_({ task: jsonSafe_(taskView_(Object.assign({}, existing, { assignments: readOrgTable_(ss, 'OpTaskAssignments').filter(function(a) { return clean_(a.taskId) === clean_(existing.taskId); }) }), { email: context.identity.email }, {})), duplicate: true });
   }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -1381,7 +1383,7 @@ function createOperationalTask(payload) {
     writeAudit_(ss, 'OperationalTask', taskId, recordState === 'DRAFT' ? 'DRAFT_CREATED' : 'CREATED', '', 1, context.identity, {
       title: task.title, ownerDepartmentId: ownerDepartmentId, recipientUserId: assignment.recipientUserId, departmentName: departments[ownerDepartmentId] ? departments[ownerDepartmentId].nameMY : ''
     });
-    return response_({ task: taskView_(Object.assign({}, task, { assignments: [assignment] }), { email: context.identity.email }, {}) });
+    return response_({ task: jsonSafe_(taskView_(Object.assign({}, task, { assignments: [assignment] }), { email: context.identity.email }, {})) });
   } finally {
     lock.releaseLock();
   }
@@ -1452,7 +1454,7 @@ function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
       after: { status: taskUpdate.status, progress: taskUpdate.progress, dueDate: taskUpdate.dueDate },
       reason: outcome.reason || ''
     });
-    return response_({ task: taskView_(Object.assign({}, taskUpdate, { assignments: [assignmentUpdate] }), { email: context.identity.email }, {}) });
+    return response_({ task: jsonSafe_(taskView_(Object.assign({}, taskUpdate, { assignments: [assignmentUpdate] }), { email: context.identity.email }, {})) });
   } finally {
     lock.releaseLock();
   }
