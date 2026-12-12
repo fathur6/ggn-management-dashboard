@@ -119,8 +119,9 @@ they are the Graduate School's office secretary, administrative assistants and
 clerks, so Pentadbiran is correct. Four of them (Nor Shahirah Mansor, Rosliza
 Arifin, Rodhiah Yazid, Aida Afiqah Alias) appear outside the PPS listing in the
 directory; their display names were filled but their department may need review.
-Two accounts (robiah@, nazmimaridzuan@) could not be matched and keep their
-e-mail as the display name.
+Two accounts were found in the PPIR listing (Pusat Pengurusan Infostruktur &
+Rangkaian) and set to VIEWER: Robiah binti Arifin and Mohamad Aisar Nazmi bin
+Maridzuan (both Pegawai Teknologi Maklumat).
 
 ## Production state (2026-12-12)
 
@@ -152,7 +153,11 @@ Files are stored under the shared Drive root folder
 `pps@unisza.edu.my` are added as viewers, so access follows the task rather
 than the file owner. Maximum file size is 6 MB (Apps Script payload limit).
 
-**One-time authorisation required:** DriveApp needs the
+**Authorised 2026-12-12.** Verified end to end: a test task created a
+sub-folder, an upload returned a Drive file URL, the file was listed by
+`getTaskAttachments`, and cancelling the task moved it to the archive.
+
+DriveApp needs the
 `drive` scope. Until the deploying account authorises it, the attachment
 section shows a friendly message and the rest of the application keeps
 working. Authorise once from the Apps Script editor:
@@ -160,6 +165,15 @@ working. Authorise once from the Apps Script editor:
 1. Open the project (scriptId `1u-MJvVzM9x…`) in the editor.
 2. Select `checkAttachmentStorage` and press **Run**.
 3. Approve the Drive permission prompt.
+
+Two defects surfaced during this verification and were fixed:
+
+* `getOperationalTasks` / `getOperationalTaskDetail` returned task views that
+  Apps Script could not serialise, so the client call never resolved once any
+  task existed. Responses now pass through `jsonSafe_()`.
+* Sheets stored the written ISO date string as a real date, so `dueDate` came
+  back as a timestamp and every task reported `NO_DEADLINE`. `sheetDateIso_()`
+  normalises both Date and ISO values back to `YYYY-MM-DD`.
 
 `checkAttachmentStorage()` is an admin-only health check that reports the
 folder name, URL and whether sub-folders exist.
