@@ -21,7 +21,7 @@ changing the tactical project model.
 | In-app notification bell with unread count and mark-as-read | Implemented |
 | Ringkasan operational summary block | Implemented |
 | Calendar integration of task deadlines | **Not yet** (phase 5 remainder) |
-| Attachments / Drive uploads | **Not yet** |
+| Attachments (Drive) | Implemented — one sub-folder per task under the shared root folder |
 | Appointment administration (UI) | Implemented — Tetapan → Struktur organisasi dan lantikan |
 | Position CRUD (create/rename positions) | **Not yet** |
 | Email notifications | Implemented, opt-in via `NOTIFY_EMAIL=on` script property |
@@ -110,12 +110,17 @@ spoof it.
 | --- | ---: | --- |
 | PPS_ADMIN | 3 | fathurrahman (system owner), mutiasobihah (Dean), pps@ (shared account) |
 | DEPARTMENT_LEAD | 3 | whishamudin (HES), ariffahimi (Pentadbiran), fatinhannani (Akademik) |
-| STAFF | 18 | 2 coordinators in Akademik, 16 support staff defaulted to Pentadbiran |
+| STAFF | 18 | 2 coordinators in Akademik, 16 PPS support staff (Pentadbiran) |
 | VIEWER | 1 | pps_tdakademik (mail/service account) |
 
 Departments: Akademik 5, Pentadbiran 19, Hal Ehwal Siswazah 1. The 16 support
-staff were defaulted to Pentadbiran because People carried no department and
-`STAFF` requires one; review them in Tetapan.
+staff were cross-checked against the UniSZA staff directory (PPS, kodjab 28):
+they are the Graduate School's office secretary, administrative assistants and
+clerks, so Pentadbiran is correct. Four of them (Nor Shahirah Mansor, Rosliza
+Arifin, Rodhiah Yazid, Aida Afiqah Alias) appear outside the PPS listing in the
+directory; their display names were filled but their department may need review.
+Two accounts (robiah@, nazmimaridzuan@) could not be matched and keep their
+e-mail as the display name.
 
 ## Production state (2026-12-12)
 
@@ -138,6 +143,26 @@ Local harness with a `google.script.run` stub
 * Ringkasan operational summary renders alongside the tactical KPIs.
 
 Not yet exercised against production data.
+
+## Attachments
+
+Files are stored under the shared Drive root folder
+`15y5LClTLFR13b9SH58tdO3mp7t7IvT0k`, in a sub-folder per task code
+(`T-yyMMdd-nnn`). On upload the issuer, the accountable recipient and
+`pps@unisza.edu.my` are added as viewers, so access follows the task rather
+than the file owner. Maximum file size is 6 MB (Apps Script payload limit).
+
+**One-time authorisation required:** DriveApp needs the
+`drive` scope. Until the deploying account authorises it, the attachment
+section shows a friendly message and the rest of the application keeps
+working. Authorise once from the Apps Script editor:
+
+1. Open the project (scriptId `1u-MJvVzM9x…`) in the editor.
+2. Select `checkAttachmentStorage` and press **Run**.
+3. Approve the Drive permission prompt.
+
+`checkAttachmentStorage()` is an admin-only health check that reports the
+folder name, URL and whether sub-folders exist.
 
 ## Optional e-mail mirror
 
