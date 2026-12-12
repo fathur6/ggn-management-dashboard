@@ -393,6 +393,7 @@
           newTask: () => setShowTaskForm(true), newInitiative: () => setShowInitiativeForm(true), newPerson: () => setShowPersonForm(true),
           transition,
           openOrg: () => { setOrgMounted(true); setView("org"); },
+          onOpenOrgTask: (taskId) => { setOrgMounted(true); setView("org"); setPendingOrgTask(taskId); },
         };
 
         return (
@@ -1200,7 +1201,15 @@
       /* ------------------------------------------------------------------ *
        * Kalendar
        * ------------------------------------------------------------------ */
-      function CalendarView({ legacy, tasks, milestones }) {
+      function CalendarView({ legacy, tasks, milestones, onOpenOrgTask }) {
+        const [opsTasks, setOpsTasks] = useState([]);
+        useEffect(function () {
+          let alive = true;
+          callServer("getOperationalTasks", { includeCompleted: true })
+            .then(function (result) { if (alive) setOpsTasks(result.tasks || []); })
+            .catch(function () { /* module not enabled yet */ });
+          return function () { alive = false; };
+        }, []);
         const [cursor, setCursor] = useState(startOfMonth(new Date()));
         const [selected, setSelected] = useState(new Date());
 
@@ -1227,8 +1236,16 @@
             const date = parseDate(milestone.forecastFinish || milestone.baselineFinish);
             if (date) list.push({ date, type: "Milestone", title: milestone.title, tone: "violet", meta: milestone.department });
           });
+          opsTasks.forEach((task) => {
+            const date = parseDate(task.dueDate);
+            if (!date) return;
+            list.push({
+              date, type: "Tugasan operasi", title: task.title, tone: "cobalt", taskId: task.taskId,
+              meta: (task.assignment ? task.assignment.recipientName : "") + (task.status === "COMPLETED" ? " · Selesai" : ""),
+            });
+          });
           return list.sort((a, b) => a.date - b.date);
-        }, [legacy.rows, tasks, milestones]);
+        }, [legacy.rows, tasks, milestones, opsTasks]);
 
         const monthStart = cursor;
         const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
@@ -1324,7 +1341,7 @@
                   <ul className="max-h-80 space-y-1.5 overflow-y-auto scroll-thin">
                     {monthEvents.map((event, index) => (
                       <li key={index}>
-                        <button onClick={() => setSelected(event.date)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50">
+                        <button onClick={() => { if (event.taskId && onOpenOrgTask) onOpenOrgTask(event.taskId); else setSelected(event.date); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50">
                           <span className="w-8 flex-none text-[11px] font-bold text-slate-500">{event.date.getDate()}</span>
                           <span className={"h-1.5 w-1.5 flex-none rounded-full " + (toneClass[event.tone] || "bg-slate-400")} />
                           <span className="min-w-0 flex-1">
@@ -1389,6 +1406,7 @@
             {data.user.role === "PPS_ADMIN" && (
               <Card title="Tindakan pentadbir">
                 <OrgMigrationPanel />
+                <OrgAdminPanel />
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     disabled={busy}
@@ -1555,6 +1573,83 @@
         );
       }
 
+
+
+      function OrgAdminPanel() {
+        const [org, setOrg] = useState(null);
+        const [error, setError] = useState("");
+        const [busySlot, setBusySlot] = useState("");
+        const [message, setMessage] = useState("");
+
+        const load = async function () {
+          try { setOrg(await callServer("getOrganisationBootstrap")); }
+          catch (err) { setError(friendlyError(err.message)); }
+        };
+        useEffect(function () { load(); }, []);
+
+        const appoint = async function (positionCode, departmentCode, email) {
+          setBusySlot(positionCode + ":" + departmentCode); setError(""); setMessage("");
+          try {
+            await callServer("appointOfficer", { positionCode: positionCode, departmentCode: departmentCode, email: email });
+            setMessage("Lantikan dikemas kini: " + positionCode + " · " + departmentCode);
+            await load();
+            window.dispatchEvent(new Event("org:refresh"));
+          } catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusySlot(""); }
+        };
+
+        if (error && !org) return <p className="mb-2 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>;
+        if (!org) return null;
+
+        const positionsById = {};
+        org.positions.forEach(function (position) { positionsById[position.positionId] = position; });
+        const options = org.people.slice().sort(function (a, b) { return String(a.displayName || a.email).localeCompare(String(b.displayName || b.email)); });
+
+        return (
+          <div className="mb-3 rounded-xl border border-slate-200 p-3">
+            <p className="text-xs font-bold">Struktur organisasi dan lantikan</p>
+            <p className="mb-2 text-[11px] text-slate-500">Tukar pegawai bagi setiap jawatan. Lantikan lama dinyahaktifkan, bukan dipadam.</p>
+            {message && <p className="mb-2 rounded bg-emerald-50 p-2 text-[11px] text-emerald-800">{message}</p>}
+            {error && <p className="mb-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
+            <div className="max-h-72 space-y-3 overflow-y-auto scroll-thin">
+              {org.departments.map(function (department) {
+                const nodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
+                return (
+                  <div key={department.departmentId}>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{department.nameMY}</p>
+                    <ul className="mt-1 space-y-1.5">
+                      {nodes.map(function (node) {
+                        const position = positionsById[node.positionId] || {};
+                        const current = org.appointments.filter(function (appointment) {
+                          return appointment.departmentId === node.departmentId && appointment.positionId === node.positionId;
+                        })[0];
+                        const slot = position.positionCode + ":" + department.departmentCode;
+                        return (
+                          <li key={node.nodeId} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                            <span className="min-w-0 flex-1 truncate text-[11px] font-bold">{position.titleMY}</span>
+                            <select
+                              defaultValue={current ? current.email : ""}
+                              onChange={function (event) { if (event.target.value) appoint(position.positionCode, department.departmentCode, event.target.value); }}
+                              disabled={busySlot === slot}
+                              className="field max-w-[240px] text-[11px]"
+                              aria-label={"Pegawai untuk " + position.titleMY}
+                            >
+                              <option value="">— kosong —</option>
+                              {options.map(function (person) {
+                                return <option key={person.email} value={person.email}>{person.displayName || person.email}</option>;
+                              })}
+                            </select>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
 
       function OrgMigrationPanel() {
         const [busy, setBusy] = useState(false);
@@ -2231,8 +2326,34 @@
 
       function OrgTaskTable({ tasks, departmentName, onOpen, emptyText, archive }) {
         if (!tasks.length) return <Empty text={emptyText} />;
+        const exportCsv = function () {
+          const headers = ["Kod", "Tajuk", "Pemberi", "Jawatan pemberi", "Penerima", "Jawatan penerima", "Jabatan", "Tarikh arahan", "Tarikh akhir", "Keutamaan", "Status", "Kemajuan", "Kesihatan"];
+          const escape = function (value) { return '"' + String(value === undefined || value === null ? "" : value).replace(/"/g, '""') + '"'; };
+          const lines = [headers.map(escape).join(",")].concat(tasks.map(function (task) {
+            return [
+              task.taskCode, task.title, task.issuerName, task.issuerPosition,
+              task.assignment ? task.assignment.recipientName : "", task.assignment ? task.assignment.recipientPosition : "",
+              departmentName(task.ownerDepartmentId), task.issuedAt, task.dueDate + (task.dueTime ? " " + task.dueTime : ""),
+              task.priority, ORG_STATUS_LABEL[task.status] || task.status, task.progress + "%", HEALTH_LABEL[task.deadlineHealth] || task.deadlineHealth,
+            ].map(escape).join(",");
+          }));
+          const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = (archive ? "arkib-tugasan-" : "tugasan-") + new Date().toISOString().slice(0, 10) + ".csv";
+          link.click();
+          URL.revokeObjectURL(link.href);
+        };
         return (
-          <Card title={archive ? "Tugasan selesai" : "Daftar tugasan"} action={<span className="text-[11px] text-slate-500">{tasks.length} rekod</span>}>
+          <Card
+            title={archive ? "Tugasan selesai" : "Daftar tugasan"}
+            action={
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] text-slate-500">{tasks.length} rekod</span>
+                <button onClick={exportCsv} className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">Eksport CSV</button>
+              </div>
+            }
+          >
             <ScrollHintInline />
             <div className="scroll-hint overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">

@@ -1387,6 +1387,10 @@ function createOperationalTask(payload) {
   }
 }
 
+function notificationsEmailEnabled_() {
+  return clean_(PropertiesService.getScriptProperties().getProperty('NOTIFY_EMAIL')).toLowerCase() === 'on';
+}
+
 function notifyUser_(ss, userId, taskId, eventType, title, message) {
   const email = clean_(userId).toLowerCase();
   if (!email) return;
@@ -1397,6 +1401,17 @@ function notifyUser_(ss, userId, taskId, eventType, title, message) {
     notificationId: newId_('NOTIFICATION'), recipientUserId: email, taskId: taskId, eventType: eventType,
     eventKey: eventKey, title: title, message: message, isRead: false, createdAt: now_(), readAt: ''
   });
+  // Optional: e-mail mirror. Disabled by default; failures never block the workflow.
+  if (!notificationsEmailEnabled_()) return;
+  try {
+    MailApp.sendEmail({
+      to: email,
+      subject: '[GGN] ' + title,
+      body: message + '\n\nBuka: ' + ScriptApp.getService().getUrl()
+    });
+  } catch (error) {
+    writeAudit_(ss, 'Notification', eventKey, 'EMAIL_FAILED', '', '', { email: 'system' }, { error: String(error && error.message || error) });
+  }
 }
 
 function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
