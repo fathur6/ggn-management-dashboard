@@ -2159,7 +2159,7 @@
           });
         });
         const activeTasks = filtered.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
-        const completedTasks = filtered.filter(function (task) { return task.status === "COMPLETED"; });
+        const completedTasks = filtered.filter(function (task) { return task.status === "COMPLETED" || task.recordState === "CANCELLED"; });
         const received = activeTasks.filter(function (task) { return task.isRecipient; });
         const issued = activeTasks.filter(function (task) { return task.isIssuer; });
         const mineAll = filtered.filter(function (task) { return task.isRecipient || task.isIssuer; });
