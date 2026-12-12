@@ -22,9 +22,10 @@ changing the tactical project model.
 | Ringkasan operational summary block | Implemented |
 | Calendar integration of task deadlines | **Not yet** (phase 5 remainder) |
 | Attachments / Drive uploads | **Not yet** |
-| Full admin CRUD screens for positions/appointments (UI) | **Not yet** — seeding + People management only |
-| Email notifications | **Not yet** (in-app only) |
-| CSV / print export of the archive | **Not yet** (browser print works) |
+| Appointment administration (UI) | Implemented — Tetapan → Struktur organisasi dan lantikan |
+| Position CRUD (create/rename positions) | **Not yet** |
+| Email notifications | Implemented, opt-in via `NOTIFY_EMAIL=on` script property |
+| CSV export of task registers | Implemented |
 
 ## New sheets (all additive)
 
@@ -103,6 +104,19 @@ spoof it.
   the authoritative execution record and is mirrored to the task row by one
   service path.
 
+## Role matrix in production (2026-12-12)
+
+| Role | Count | Who |
+| --- | ---: | --- |
+| PPS_ADMIN | 3 | fathurrahman (system owner), mutiasobihah (Dean), pps@ (shared account) |
+| DEPARTMENT_LEAD | 3 | whishamudin (HES), ariffahimi (Pentadbiran), fatinhannani (Akademik) |
+| STAFF | 18 | 2 coordinators in Akademik, 16 support staff defaulted to Pentadbiran |
+| VIEWER | 1 | pps_tdakademik (mail/service account) |
+
+Departments: Akademik 5, Pentadbiran 19, Hal Ehwal Siswazah 1. The 16 support
+staff were defaulted to Pentadbiran because People carried no department and
+`STAFF` requires one; review them in Tetapan.
+
 ## Production state (2026-12-12)
 
 Migration run on the production spreadsheet: 3 departments, 8 positions,
@@ -125,7 +139,14 @@ Local harness with a `google.script.run` stub
 
 Not yet exercised against production data.
 
-## Deployment (not performed)
+## Optional e-mail mirror
+
+Set the script property `NOTIFY_EMAIL=on` to mirror in-app notifications by
+e-mail (MailApp, sent as the deploying account). Failures are written to
+AuditLog as `EMAIL_FAILED` and never block the task operation. Leave it unset to
+stay in-app only.
+
+## Deployment
 
 ```bash
 clasp push
