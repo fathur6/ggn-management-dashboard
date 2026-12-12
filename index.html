@@ -96,6 +96,7 @@
       const NAV = [
         { key: "ringkasan", label: "Ringkasan", icon: "▦" },
         { key: "projek", label: "Projek & Skop", icon: "▤" },
+        { key: "org", label: "Organisasi & Tugasan", icon: "◈" },
         { key: "timeline", label: "Timeline", icon: "▭" },
         { key: "pencapaian", label: "Pencapaian", icon: "◔" },
         { key: "kalendar", label: "Kalendar", icon: "▢" },
@@ -330,6 +331,8 @@
         const [selectedInitiative, setSelectedInitiative] = useState(null);
         const [selectedPerson, setSelectedPerson] = useState(null);
         const [selectedLegacy, setSelectedLegacy] = useState(null);
+        const [orgMounted, setOrgMounted] = useState(false);
+        const [pendingOrgTask, setPendingOrgTask] = useState(null);
         const [showTaskForm, setShowTaskForm] = useState(false);
         const [showInitiativeForm, setShowInitiativeForm] = useState(false);
         const [showPersonForm, setShowPersonForm] = useState(false);
@@ -389,6 +392,7 @@
           openTask: setSelectedTask, openInitiative: setSelectedInitiative, openPerson: setSelectedPerson, openLegacy: setSelectedLegacy,
           newTask: () => setShowTaskForm(true), newInitiative: () => setShowInitiativeForm(true), newPerson: () => setShowPersonForm(true),
           transition,
+          openOrg: () => { setOrgMounted(true); setView("org"); },
         };
 
         return (
@@ -398,6 +402,7 @@
             </a>
             <Sidebar view={view} onNavigate={(key) => {
               setView(key);
+              if (key === "org") setOrgMounted(true);
               setNavOpen(false);
               setSelectedTask(null);
               setSelectedInitiative(null);
@@ -415,6 +420,7 @@
                 onGuide={() => setShowGuide(true)}
                 onReload={load}
                 busy={busy}
+                onOpenOrgTask={(taskId) => { setOrgMounted(true); setView("org"); setPendingOrgTask(taskId); }}
               />
               <main id="kandungan" tabIndex={-1} className="mx-auto max-w-[1500px] px-4 py-5 sm:px-6">
                 {error && (
@@ -435,6 +441,11 @@
                 {view === "timeline" && <Timeline {...shared} />}
                 {view === "pencapaian" && <Achievements {...shared} />}
                 {view === "kalendar" && <CalendarView {...shared} />}
+                {orgMounted && (
+                  <div className={view === "org" ? "" : "hidden"}>
+                    <OrgModule data={data} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)} />
+                  </div>
+                )}
                 {view === "tetapan" && <Settings {...shared} />}
               </main>
             </div>
@@ -556,10 +567,11 @@
         );
       }
 
-      function Topbar({ view, user, onMenu, onGuide, onReload, busy }) {
+      function Topbar({ view, user, onMenu, onGuide, onReload, busy, onOpenOrgTask }) {
         const title = {
           ringkasan: ["Ringkasan Pencapaian", "Gambaran suku semasa merentas unit"],
           projek: ["Projek & Skop", "Projek legasi, inisiatif dan tugasan"],
+          org: ["Organisasi & Tugasan", "Struktur, arahan dan kemajuan tugasan operasi"],
           tetapan: ["Tetapan", "Pengguna, peranan dan panduan"],
           timeline: ["Timeline", "Garis masa projek mengikut suku"],
           pencapaian: ["Pencapaian", "Sasaran vs sebenar mengikut suku dan unit"],
@@ -581,6 +593,7 @@
                 <button onClick={onReload} disabled={busy} className="whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
                   {busy ? "Menyegarkan..." : "Muat semula"}
                 </button>
+                <NotificationBell onOpenTask={onOpenOrgTask} />
                 <div className="grid h-9 w-9 place-items-center rounded-full bg-cobalt/10 text-xs font-extrabold text-cobalt" title={user.email}>
                   {(user.displayName || user.email).slice(0, 1).toUpperCase()}
                 </div>
@@ -593,7 +606,16 @@
       /* ------------------------------------------------------------------ *
        * Ringkasan
        * ------------------------------------------------------------------ */
-      function Overview({ data, legacy, tasks, initiatives, department, setDepartment, canManage, newInitiative }) {
+      function Overview({ data, legacy, tasks, initiatives, department, setDepartment, canManage, newInitiative, openOrg }) {
+        const [ops, setOps] = useState(null);
+        useEffect(function () {
+          let alive = true;
+          callServer("getOperationalTaskSummary")
+            .then(function (result) { if (alive) setOps(result.summary || null); })
+            .catch(function () { /* module may not be migrated yet */ });
+          return function () { alive = false; };
+        }, []);
+
         const rows = department === "Semua Jabatan" ? legacy.rows : legacy.rows.filter((row) => row.department === department);
         const summary = useMemo(() => legacySummary(rows.map((row) => ({ ...row, progress: row.progressValue }))), [rows]);
         const units = departmentProgress(rows);
@@ -730,6 +752,32 @@
                 </div>
               )}
             </Card>
+
+            {ops && (
+              <Card
+                title="Ringkasan Tugasan Operasi"
+                action={<button onClick={openOrg} className="text-xs font-bold text-cobalt underline">Buka Organisasi &amp; Tugasan</button>}
+              >
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {[
+                    ["Aktif", ops.active, "text-ink"],
+                    ["Perancangan", ops.planning, "text-slate-600"],
+                    ["Lewat", ops.overdue, "text-rose"],
+                    ["Hampir tamat", ops.dueSoon, "text-amber"],
+                    ["Selesai", ops.completed, "text-mint"],
+                    ["Menunggu pengakuan", ops.awaitingAck, "text-cobalt"],
+                  ].map(function (item) {
+                    return (
+                      <button key={item[0]} onClick={openOrg} className="rounded-xl bg-slate-50 p-3 text-left">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{item[0]}</p>
+                        <p className={"mt-1 text-2xl font-extrabold " + item[2]}>{item[1]}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">Tugasan operasi dikira berasingan daripada kemajuan projek taktikal.</p>
+              </Card>
+            )}
           </div>
         );
       }
@@ -1340,7 +1388,8 @@
 
             {data.user.role === "PPS_ADMIN" && (
               <Card title="Tindakan pentadbir">
-                <div className="flex flex-wrap gap-2">
+                <OrgMigrationPanel />
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     disabled={busy}
                     onClick={() => run(() => callServer("migrateLegacyProjectsToInitiatives"), "Migrasi selesai")}
@@ -1503,6 +1552,41 @@
               </ul>
             </section>
           </Drawer>
+        );
+      }
+
+
+      function OrgMigrationPanel() {
+        const [busy, setBusy] = useState(false);
+        const [report, setReport] = useState(null);
+        const [error, setError] = useState("");
+        const run = async function () {
+          setBusy(true); setError("");
+          try { const result = await callServer("migrateOrganisationModel"); setReport(result.report || null); window.dispatchEvent(new Event("org:refresh")); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(false); }
+        };
+        return (
+          <div className="mb-2 rounded-xl border border-slate-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold">Modul Organisasi &amp; Tugasan</p>
+                <p className="text-[11px] text-slate-500">Cipta jadual organisasi (additive) dan seed 3 jabatan, 8 jawatan, 10 nod carta.</p>
+              </div>
+              <button disabled={busy} onClick={run} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                {busy ? "Menyediakan..." : "Sediakan / kemas kini modul"}
+              </button>
+            </div>
+            {report && (
+              <div className="mt-2 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700">
+                Baharu: {report.departments} jabatan · {report.positions} jawatan · {report.nodes} nod · {report.appointments} lantikan.
+                {report.unmatched && report.unmatched.length > 0 && (
+                  <span className="mt-1 block text-amber-800">Belum dipadankan dengan rekod People: {report.unmatched.join(", ")}. Tambah pengguna tersebut dalam People atau lantik secara manual.</span>
+                )}
+              </div>
+            )}
+            {error && <p className="mt-2 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
+          </div>
         );
       }
 
@@ -1757,6 +1841,781 @@
               <FormActions onClose={onClose} busy={busy} label="Tambah" />
             </form>
           </Modal>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Organisasi & Tugasan
+       * ------------------------------------------------------------------ */
+      const ORG_STATUS_LABEL = { PLANNING: "Perancangan", ONGOING: "Dalam Tindakan", COMPLETED: "Selesai" };
+      const ORG_STATUS_STYLE = {
+        PLANNING: "bg-slate-100 text-slate-600",
+        ONGOING: "bg-blue-50 text-blue-700",
+        COMPLETED: "bg-emerald-50 text-emerald-700",
+      };
+      const HEALTH_LABEL = {
+        ON_TRACK: "Mengikut jadual",
+        DUE_SOON: "Hampir tamat",
+        DUE_TODAY: "Tamat hari ini",
+        OVERDUE: "Lewat",
+        COMPLETED_ON_TIME: "Siap awal",
+        COMPLETED_LATE: "Siap lewat",
+        COMPLETED: "Selesai",
+        CANCELLED: "Dibatalkan",
+        NO_DEADLINE: "Tiada tarikh",
+      };
+      const HEALTH_STYLE = {
+        ON_TRACK: "bg-blue-50 text-blue-700",
+        DUE_SOON: "bg-amber-50 text-amber-800",
+        DUE_TODAY: "bg-amber-100 text-amber-900",
+        OVERDUE: "bg-rose-50 text-rose-700",
+        COMPLETED_ON_TIME: "bg-emerald-50 text-emerald-700",
+        COMPLETED_LATE: "bg-amber-50 text-amber-800",
+        COMPLETED: "bg-emerald-50 text-emerald-700",
+        CANCELLED: "bg-slate-100 text-slate-500",
+        NO_DEADLINE: "bg-slate-100 text-slate-500",
+      };
+      const PRIORITY_LABEL = { LOW: "Rendah", NORMAL: "Biasa", HIGH: "Tinggi", URGENT: "Segera" };
+
+      function OrgChip({ status }) {
+        return <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (ORG_STATUS_STYLE[status] || "bg-slate-100 text-slate-600")}>{ORG_STATUS_LABEL[status] || status}</span>;
+      }
+      function HealthChip({ health }) {
+        return <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (HEALTH_STYLE[health] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[health] || health}</span>;
+      }
+
+      function layoutOrgChart(nodes, positionsById, appointmentsByNode) {
+        const CARD_W = 228;
+        const GAP = 26;
+        const ROW_H = 158;
+        const CARD_H = 116;
+        const byId = {};
+        nodes.forEach(function (node) { byId[node.nodeId] = Object.assign({}, node, { children: [], position: positionsById[node.positionId] || null, appointment: appointmentsByNode[node.nodeId] || null }); });
+        const roots = [];
+        nodes.forEach(function (node) {
+          const self = byId[node.nodeId];
+          const parent = node.parentNodeId ? byId[node.parentNodeId] : null;
+          if (parent) parent.children.push(self); else roots.push(self);
+        });
+        let cursor = 0;
+        function place(node, depth) {
+          node.depth = depth;
+          node.children.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+          if (!node.children.length) { node.x = cursor; cursor += CARD_W + GAP; return; }
+          node.children.forEach(function (child) { place(child, depth + 1); });
+          node.x = (node.children[0].x + node.children[node.children.length - 1].x) / 2;
+        }
+        roots.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+        roots.forEach(function (root) { place(root, 0); });
+        const all = [];
+        (function walk(list) { list.forEach(function (n) { all.push(n); walk(n.children); }); })(roots);
+        const maxDepth = all.reduce(function (max, node) { return Math.max(max, node.depth); }, 0);
+        return { all: all, roots: roots, width: Math.max(cursor, CARD_W), height: (maxDepth + 1) * ROW_H, CARD_W: CARD_W, CARD_H: CARD_H, ROW_H: ROW_H };
+      }
+
+      function OrgChart({ nodes, positionsById, appointmentsByNode, countsFor, onOpen, onAssign }) {
+        const layout = useMemo(function () { return layoutOrgChart(nodes, positionsById, appointmentsByNode); }, [nodes, positionsById, appointmentsByNode]);
+        if (!layout.all.length) return <Empty text="Tiada jawatan dalam carta untuk jabatan ini." />;
+        return (
+          <div className="overflow-x-auto scroll-thin">
+            <div className="flex justify-center">
+            <div className="relative" style={{ width: layout.width, height: layout.height }}>
+              <svg className="pointer-events-none absolute inset-0" width={layout.width} height={layout.height} aria-hidden="true">
+                {layout.all.map(function (node) {
+                  if (!node.children.length) return null;
+                  const x1 = node.x + layout.CARD_W / 2;
+                  const y1 = node.depth * layout.ROW_H + layout.CARD_H;
+                  const yMid = y1 + 24;
+                  return (
+                    <g key={node.nodeId}>
+                      <path d={"M" + x1 + " " + y1 + "V" + yMid} stroke="#cbd5e1" strokeWidth="2" fill="none" />
+                      {node.children.map(function (child) {
+                        const x2 = child.x + layout.CARD_W / 2;
+                        const y2 = child.depth * layout.ROW_H;
+                        return <path key={child.nodeId} d={"M" + x1 + " " + yMid + "H" + x2 + "V" + y2} stroke="#cbd5e1" strokeWidth="2" fill="none" />;
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
+              {layout.all.map(function (node) {
+                const counts = countsFor(node);
+                return (
+                  <div key={node.nodeId} className="absolute" style={{ left: node.x, top: node.depth * layout.ROW_H, width: layout.CARD_W }}>
+                    <PositionCard node={node} counts={counts} onOpen={onOpen} onAssign={onAssign} />
+                  </div>
+                );
+              })}
+            </div>
+            </div>
+          </div>
+        );
+      }
+
+      function PositionCard({ node, counts, onOpen, onAssign }) {
+        const position = node.position;
+        const appointment = node.appointment;
+        const name = appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong";
+        const initials = (position && position.titleMY ? position.titleMY : "?").slice(0, 1).toUpperCase();
+        return (
+          <div className={"rounded-xl border bg-white p-3 shadow-sm transition hover:shadow-md " + (appointment && appointment.displayName ? "border-slate-200" : "border-dashed border-amber-300 bg-amber-50/30")}>
+            <button onClick={function () { onOpen(node); }} className="w-full text-left">
+              <div className="flex items-start gap-2">
+                <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-cobalt/10 text-[11px] font-extrabold text-cobalt">{initials}</span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold leading-tight text-ink">{position ? position.titleMY : "Jawatan"}</p>
+                  <p className="mt-0.5 truncate text-[10px] text-slate-500">{name}</p>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700">{counts.active} aktif</span>
+                {counts.overdue > 0 && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">{counts.overdue} lewat</span>}
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">{counts.completed} siap</span>
+              </div>
+            </button>
+            <div className="mt-2 flex gap-1">
+              <button onClick={function () { onOpen(node); }} className="flex-1 rounded-md border border-slate-200 py-1 text-[9px] font-bold text-slate-600 hover:bg-slate-50">Tugasan</button>
+              <button
+                onClick={function () { onAssign(node); }}
+                disabled={!node.appointment || !node.appointment.displayName}
+                className="flex-1 rounded-md bg-cobalt py-1 text-[9px] font-bold text-white disabled:opacity-40"
+              >
+                + Arahan
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      function OrgModule({ data, openTaskId, onTaskOpened }) {
+        const [loading, setLoading] = useState(true);
+        const [error, setError] = useState("");
+        const [org, setOrg] = useState(null);
+        const [tasks, setTasks] = useState([]);
+        const [tab, setTab] = useState("struktur");
+        const [departmentId, setDepartmentId] = useState("ALL");
+        const [query, setQuery] = useState("");
+        const [position, setPosition] = useState(null);
+        const [taskDetail, setTaskDetail] = useState(null);
+        const [taskForm, setTaskForm] = useState(null);
+        const [mineFilter, setMineFilter] = useState("received");
+
+        const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(data.user.role);
+
+        const load = async function () {
+          setLoading(true);
+          setError("");
+          try {
+            const bootstrap = await callServer("getOrganisationBootstrap");
+            const list = await callServer("getOperationalTasks", { includeCompleted: true, departmentId: "ALL" });
+            setOrg(bootstrap);
+            setTasks(list.tasks || []);
+          } catch (err) {
+            setError(friendlyError(err.message));
+          } finally {
+            setLoading(false);
+          }
+        };
+        useEffect(function () { load(); }, []);
+
+        const positionsById = useMemo(function () {
+          const map = {};
+          (org ? org.positions : []).forEach(function (position) { map[position.positionId] = position; });
+          return map;
+        }, [org]);
+
+        const appointmentsByNode = useMemo(function () {
+          const map = {};
+          if (!org) return map;
+          org.nodes.forEach(function (node) {
+            const match = org.appointments.filter(function (appointment) {
+              return appointment.positionId === node.positionId && appointment.departmentId === node.departmentId;
+            })[0];
+            if (match) map[node.nodeId] = match;
+          });
+          return map;
+        }, [org]);
+
+        const countsFor = function (node) {
+          const appointment = appointmentsByNode[node.nodeId];
+          const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
+          const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+          return {
+            active: active.length,
+            overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
+            completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
+          };
+        };
+
+        const departmentName = function (id) {
+          const match = (org ? org.departments : []).filter(function (department) { return department.departmentId === id; })[0];
+          return match ? match.nameMY : "";
+        };
+
+        const needle = query.trim().toLowerCase();
+        const filtered = tasks.filter(function (task) {
+          if (departmentId !== "ALL" && task.ownerDepartmentId !== departmentId && task.issuerDepartmentId !== departmentId) return false;
+          if (!needle) return true;
+          return [task.title, task.taskCode, task.issuerName, task.assignment && task.assignment.recipientName].some(function (value) {
+            return String(value || "").toLowerCase().indexOf(needle) !== -1;
+          });
+        });
+        const activeTasks = filtered.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+        const completedTasks = filtered.filter(function (task) { return task.status === "COMPLETED"; });
+        const received = activeTasks.filter(function (task) { return task.isRecipient; });
+        const issued = activeTasks.filter(function (task) { return task.isIssuer; });
+        const mineAll = filtered.filter(function (task) { return task.isRecipient || task.isIssuer; });
+
+        const openTask = async function (taskId) {
+          try {
+            const detail = await callServer("getOperationalTaskDetail", taskId);
+            setTaskDetail(detail);
+          } catch (err) { setError(friendlyError(err.message)); }
+        };
+
+        const refresh = async function () {
+          await load();
+          window.dispatchEvent(new Event("org:refresh"));
+        };
+
+        useEffect(function () {
+          if (!openTaskId || !org) return;
+          openTask(openTaskId);
+          if (onTaskOpened) onTaskOpened();
+        }, [openTaskId, org]);
+
+        if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Memuatkan struktur organisasi...</div>;
+        if (error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button onClick={load} className="ml-2 font-bold underline">Cuba lagi</button></div>;
+        if (!org) return <Empty text="Tiada data organisasi." />;
+
+        const myAppointments = org.me.appointments || [];
+        const tabs = [
+          { key: "struktur", label: "Struktur Organisasi" },
+          { key: "saya", label: "Tugasan Saya", count: received.length + issued.length },
+          { key: "jabatan", label: "Tugasan Jabatan", count: activeTasks.length },
+          { key: "arkib", label: "Arkib Tugasan", count: completedTasks.length },
+        ];
+
+        return (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+                {tabs.map(function (item) {
+                  return (
+                    <button
+                      key={item.key}
+                      onClick={function () { setTab(item.key); }}
+                      className={"rounded-md px-3 py-1.5 text-xs font-bold transition " + (tab === item.key ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}
+                    >
+                      {item.label}{item.count !== undefined && <span className="ml-1 opacity-60">{item.count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <select value={departmentId} onChange={function (event) { setDepartmentId(event.target.value); }} className="field max-w-[220px]" aria-label="Tapis jabatan">
+                <option value="ALL">Semua Jabatan</option>
+                {org.departments.map(function (department) { return <option key={department.departmentId} value={department.departmentId}>{department.nameMY}</option>; })}
+              </select>
+              <input value={query} onChange={function (event) { setQuery(event.target.value); }} placeholder="Cari tugasan / pegawai" className="field max-w-xs" />
+              <button onClick={function () { setTaskForm({ recipientAppointmentId: "" }); }} className="ml-auto rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">+ Tugasan</button>
+            </section>
+
+            {myAppointments.length > 1 && (
+              <p className="rounded-lg bg-blue-50 px-3 py-2 text-[11px] text-blue-800">
+                Anda memegang {myAppointments.length} jawatan: {myAppointments.map(function (appointment) { return departmentName(appointment.departmentId); }).join(" · ")}. Tugasan dikira mengikut jawatan masing-masing.
+              </p>
+            )}
+
+            {tab === "struktur" && (
+              <div className="space-y-4">
+                {org.departments.filter(function (department) { return departmentId === "ALL" || department.departmentId === departmentId; }).map(function (department) {
+                  const deptNodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
+                  const deptAppointments = org.appointments.filter(function (appointment) { return appointment.departmentId === department.departmentId; });
+                  const activeOfficers = deptAppointments.filter(function (appointment) { return appointment.displayName; }).length;
+                  const deptTasks = activeTasks.filter(function (task) { return task.ownerDepartmentId === department.departmentId; });
+                  return (
+                    <Card
+                      key={department.departmentId}
+                      title={department.nameMY}
+                      action={
+                        <span className="text-[11px] text-slate-500">
+                          {activeOfficers} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} lewat · {completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length} siap
+                        </span>
+                      }
+                    >
+                      <OrgChart
+                        nodes={deptNodes}
+                        positionsById={positionsById}
+                        appointmentsByNode={appointmentsByNode}
+                        countsFor={countsFor}
+                        onOpen={function (node) { setPosition(node); }}
+                        onAssign={function (node) {
+                          const appointment = appointmentsByNode[node.nodeId];
+                          setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: department.departmentId });
+                        }}
+                      />
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+
+            {tab === "saya" && (
+              <div className="space-y-3">
+                <div className="flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200 w-fit">
+                  {[["received", "Diterima"], ["issued", "Dikeluarkan"], ["completed", "Selesai"], ["all", "Semua"]].map(function (pair) {
+                    return (
+                      <button key={pair[0]} onClick={function () { setMineFilter(pair[0]); }} className={"rounded-md px-3 py-1.5 text-xs font-bold " + (mineFilter === pair[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
+                        {pair[1]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <OrgTaskTable
+                  tasks={
+                    mineFilter === "received" ? received
+                      : mineFilter === "issued" ? issued
+                      : mineFilter === "completed" ? completedTasks.filter(function (t) { return t.isRecipient || t.isIssuer; })
+                      : mineAll
+                  }
+                  departmentName={departmentName}
+                  onOpen={openTask}
+                  emptyText="Tiada tugasan dalam paparan ini."
+                />
+              </div>
+            )}
+
+            {tab === "jabatan" && (
+              <OrgTaskTable tasks={activeTasks} departmentName={departmentName} onOpen={openTask} emptyText="Tiada tugasan aktif untuk jabatan ini." />
+            )}
+
+            {tab === "arkib" && (
+              <OrgTaskTable tasks={completedTasks} departmentName={departmentName} onOpen={openTask} emptyText="Belum ada tugasan selesai." archive />
+            )}
+
+            {position && (
+              <PositionDrawer
+                node={position}
+                departmentName={departmentName(position.departmentId)}
+                tasks={filtered}
+                onClose={function () { setPosition(null); }}
+                onOpenTask={openTask}
+                onAssign={function () {
+                  const appointment = appointmentsByNode[position.nodeId];
+                  setPosition(null);
+                  setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: position.departmentId });
+                }}
+              />
+            )}
+
+            {taskForm && (
+              <OrgTaskForm
+                org={org}
+                prefill={taskForm}
+                onClose={function () { setTaskForm(null); }}
+                onCreated={async function () { setTaskForm(null); await refresh(); }}
+              />
+            )}
+
+            {taskDetail && (
+              <OrgTaskDrawer
+                detail={taskDetail}
+                role={data.user.role}
+                onClose={function () { setTaskDetail(null); }}
+                onRefresh={async function () { await refresh(); const fresh = await callServer("getOperationalTaskDetail", taskDetail.task.taskId); setTaskDetail(fresh); }}
+              />
+            )}
+          </div>
+        );
+      }
+
+      function OrgTaskTable({ tasks, departmentName, onOpen, emptyText, archive }) {
+        if (!tasks.length) return <Empty text={emptyText} />;
+        return (
+          <Card title={archive ? "Tugasan selesai" : "Daftar tugasan"} action={<span className="text-[11px] text-slate-500">{tasks.length} rekod</span>}>
+            <ScrollHintInline />
+            <div className="scroll-hint overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-slate-200">
+                    <th scope="col" className="py-2 pr-3 font-bold">Tugasan</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Pemberi</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Penerima</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Jabatan</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Tarikh akhir</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Status</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Kemajuan</th>
+                    <th scope="col" className="px-3 py-2 font-bold">Kesihatan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {tasks.map(function (task) {
+                    return (
+                      <tr key={task.taskId} onClick={function () { onOpen(task.taskId); }} tabIndex={0} role="button"
+                        onKeyDown={function (event) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(task.taskId); } }}
+                        className="cursor-pointer hover:bg-slate-50">
+                        <td className="py-2.5 pr-3">
+                          <p className="font-bold leading-tight">{task.title}</p>
+                          <p className="font-mono text-[10px] text-slate-400">{task.taskCode}{task.priority && task.priority !== "NORMAL" ? " · " + (PRIORITY_LABEL[task.priority] || task.priority) : ""}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">{task.issuerName}<span className="block text-[10px] text-slate-400">{task.issuerPosition}</span></td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">{task.assignment ? task.assignment.recipientName : "—"}<span className="block text-[10px] text-slate-400">{task.assignment ? task.assignment.recipientPosition : ""}</span></td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">{departmentName(task.ownerDepartmentId)}</td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">{task.dueDate || "—"}{task.dueTime ? <span className="block text-[10px] text-slate-400">{task.dueTime}</span> : null}</td>
+                        <td className="px-3 py-2.5"><OrgChip status={task.status} /></td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <Progress value={task.progress} tone={task.progress >= 100 ? "mint" : "cobalt"} />
+                            <span className="w-9 text-right font-mono text-[11px] font-bold">{task.progress}%</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5"><HealthChip health={task.deadlineHealth} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      }
+
+
+      function NotificationBell({ onOpenTask }) {
+        const [state, setState] = useState({ unread: 0, notifications: [] });
+        const [open, setOpen] = useState(false);
+        const load = async function () {
+          try {
+            const result = await callServer("getOrganisationalNotifications");
+            setState({ unread: result.unread || 0, notifications: result.notifications || [] });
+          } catch (error) { /* notifications are additive; ignore failures */ }
+        };
+        useEffect(function () {
+          load();
+          const handler = function () { load(); };
+          window.addEventListener("org:refresh", handler);
+          return function () { window.removeEventListener("org:refresh", handler); };
+        }, []);
+        const openNotification = async function (notification) {
+          setOpen(false);
+          try { await callServer("markOrganisationalNotificationsRead", [notification.notificationId]); } catch (error) { /* non fatal */ }
+          load();
+          if (notification.taskId && onOpenTask) onOpenTask(notification.taskId);
+        };
+        return (
+          <div className="relative">
+            <button onClick={function () { setOpen(!open); }} className="relative rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold text-slate-700" aria-label="Notifikasi" aria-expanded={open}>
+              🔔
+              {state.unread > 0 && (
+                <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose px-1 text-[9px] font-bold text-white">{state.unread > 9 ? "9+" : state.unread}</span>
+              )}
+            </button>
+            {open && (
+              <div className="absolute right-0 z-30 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="flex items-center justify-between px-2 py-1">
+                  <p className="text-xs font-extrabold">Notifikasi</p>
+                  <button
+                    onClick={async function () { try { await callServer("markOrganisationalNotificationsRead", ["ALL"]); } catch (error) {} load(); }}
+                    className="text-[10px] font-bold text-cobalt underline"
+                  >
+                    Tanda semua dibaca
+                  </button>
+                </div>
+                <ul className="max-h-80 overflow-y-auto scroll-thin">
+                  {state.notifications.map(function (notification) {
+                    return (
+                      <li key={notification.notificationId}>
+                        <button onClick={function () { openNotification(notification); }} className={"w-full rounded-lg px-2 py-2 text-left hover:bg-slate-50 " + (notification.isRead ? "opacity-60" : "")}>
+                          <p className="text-[11px] font-bold leading-snug">{notification.title}</p>
+                          <p className="mt-0.5 line-clamp-2 text-[10px] text-slate-500">{notification.message}</p>
+                          <p className="mt-0.5 text-[9px] text-slate-400">{new Date(notification.createdAt).toLocaleString("ms-MY")}</p>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {!state.notifications.length && <li className="px-2 py-6 text-center text-[11px] text-slate-400">Tiada notifikasi.</li>}
+                </ul>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      function ScrollHintInline() {
+        return <p className="mb-1 text-right text-[10px] font-semibold text-slate-500 md:hidden" aria-hidden="true">Geser ke kanan →</p>;
+      }
+
+      function PositionDrawer({ node, departmentName, tasks, onClose, onOpenTask, onAssign }) {
+        const [tab, setTab] = useState("incoming");
+        const appointment = node.appointment;
+        const incoming = tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === (appointment ? appointment.appointmentId : ""); });
+        const outgoing = tasks.filter(function (task) { return task.issuerDepartmentId === node.departmentId && task.issuerPosition === (node.position ? node.position.titleMY : ""); });
+        const completed = incoming.filter(function (task) { return task.status === "COMPLETED"; });
+        const active = incoming.filter(function (task) { return task.status !== "COMPLETED"; });
+        const tabs = [
+          ["incoming", "Diterima", active.length],
+          ["outgoing", "Dikeluarkan", outgoing.length],
+          ["completed", "Selesai", completed.length],
+        ];
+        return (
+          <Drawer title={node.position ? node.position.titleMY : "Jawatan"} onClose={onClose}>
+            <div className="rounded-xl bg-slate-50 p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{departmentName}</p>
+              <h2 className="mt-1 text-xl font-extrabold leading-snug">{appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong"}</h2>
+              <p className="text-sm text-slate-600">{node.position ? node.position.titleMY : ""}</p>
+              {appointment && appointment.email && <p className="mt-1 text-[11px] text-slate-500">{appointment.email}</p>}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{active.length} aktif</span>
+                <span className="rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">{active.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} lewat</span>
+                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{completed.length} siap</span>
+              </div>
+              {appointment && appointment.displayName ? (
+                <button onClick={onAssign} className="mt-3 w-full rounded-lg bg-cobalt py-2 text-xs font-bold text-white">+ Arahan Baharu</button>
+              ) : (
+                <p className="mt-3 rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800">Jawatan kosong — lantik pegawai dalam Tetapan sebelum mengeluarkan arahan.</p>
+              )}
+            </div>
+
+            <div className="mt-4 flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+              {tabs.map(function (item) {
+                return (
+                  <button key={item[0]} onClick={function () { setTab(item[0]); }} className={"flex-1 rounded-md px-2 py-1.5 text-[11px] font-bold " + (tab === item[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
+                    {item[1]} <span className="opacity-60">{item[2]}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <ul className="mt-3 space-y-2">
+              {(tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed).map(function (task) {
+                return (
+                  <li key={task.taskId}>
+                    <button onClick={function () { onOpenTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold">{task.title}</span>
+                        <OrgChip status={task.status} />
+                      </span>
+                      <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
+                        <span>{task.dueDate || "Tiada tarikh"}</span>
+                        <span>{task.progress}% · {HEALTH_LABEL[task.deadlineHealth]}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {!(tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed).length && (
+                <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">Tiada rekod.</li>
+              )}
+            </ul>
+          </Drawer>
+        );
+      }
+
+      function OrgTaskForm({ org, prefill, onClose, onCreated }) {
+        const myAppointments = org.me.appointments || [];
+        const [form, setForm] = useState({
+          issuerAppointmentId: myAppointments.length === 1 ? myAppointments[0].appointmentId : "",
+          recipientAppointmentId: (prefill && prefill.recipientAppointmentId) || "",
+          title: "",
+          description: "",
+          priority: "NORMAL",
+          dueDate: "",
+          dueTime: "",
+          relatedProjectId: "",
+        });
+        const [busy, setBusy] = useState(false);
+        const [error, setError] = useState("");
+        const requestKey = useRef("REQ-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+        const set = function (name, value) { setForm(function (current) { const next = Object.assign({}, current); next[name] = value; return next; }); };
+        const departmentsById = {};
+        org.departments.forEach(function (department) { departmentsById[department.departmentId] = department; });
+        const positionsById = {};
+        org.positions.forEach(function (position) { positionsById[position.positionId] = position; });
+        const recipientOptions = org.appointments.filter(function (appointment) { return appointment.displayName; });
+
+        const submit = async function (event) {
+          event.preventDefault();
+          setBusy(true);
+          setError("");
+          try {
+            await callServer("createOperationalTask", Object.assign({}, form, { requestKey: requestKey.current, recordState: "PUBLISHED" }));
+            await onCreated();
+          } catch (err) {
+            setError(friendlyError(err.message));
+          } finally {
+            setBusy(false);
+          }
+        };
+
+        return (
+          <Modal title="Arahan baharu" eyebrow="Tugasan operasi" onClose={onClose}>
+            <form onSubmit={submit} className="space-y-3">
+              {myAppointments.length > 1 && (
+                <Field label="Daripada jawatan" required>
+                  <select value={form.issuerAppointmentId} onChange={function (e) { set("issuerAppointmentId", e.target.value); }} className="field" required>
+                    <option value="">Pilih jawatan anda</option>
+                    {myAppointments.map(function (appointment) {
+                      return <option key={appointment.appointmentId} value={appointment.appointmentId}>{(positionsById[appointment.positionId] || {}).titleMY} · {departmentsById[appointment.departmentId] ? departmentsById[appointment.departmentId].nameMY : ""}</option>;
+                    })}
+                  </select>
+                </Field>
+              )}
+              {myAppointments.length === 1 && <input type="hidden" value={form.issuerAppointmentId} />}
+              <Field label="Kepada pegawai" required>
+                <select value={form.recipientAppointmentId} onChange={function (e) { set("recipientAppointmentId", e.target.value); }} className="field" required>
+                  <option value="">Pilih penerima</option>
+                  {recipientOptions.map(function (appointment) {
+                    return (
+                      <option key={appointment.appointmentId} value={appointment.appointmentId}>
+                        {appointment.displayName} — {(positionsById[appointment.positionId] || {}).titleMY} ({departmentsById[appointment.departmentId] ? departmentsById[appointment.departmentId].nameMY : ""})
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
+              <Field label="Tajuk arahan" required><input value={form.title} onChange={function (e) { set("title", e.target.value); }} className="field" required maxLength="160" /></Field>
+              <Field label="Arahan / keterangan" required><textarea rows="4" value={form.description} onChange={function (e) { set("description", e.target.value); }} className="field" required /></Field>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Keutamaan">
+                  <select value={form.priority} onChange={function (e) { set("priority", e.target.value); }} className="field">
+                    {Object.keys(PRIORITY_LABEL).map(function (key) { return <option key={key} value={key}>{PRIORITY_LABEL[key]}</option>; })}
+                  </select>
+                </Field>
+                <Field label="Tarikh akhir" required><input type="date" value={form.dueDate} onChange={function (e) { set("dueDate", e.target.value); }} className="field" required /></Field>
+                <Field label="Masa (pilihan)"><input type="time" value={form.dueTime} onChange={function (e) { set("dueTime", e.target.value); }} className="field" /></Field>
+              </div>
+              <Field label="Projek taktikal berkaitan (pilihan)"><input value={form.relatedProjectId} onChange={function (e) { set("relatedProjectId", e.target.value); }} className="field" placeholder="ID inisiatif / projek" /></Field>
+              {error && <p className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
+              <p className="text-[11px] text-slate-500">Arahan akan kelihatan serta-merta kepada penerima selepas berjaya disimpan.</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : "Hantar arahan"}</button>
+              </div>
+            </form>
+          </Modal>
+        );
+      }
+
+      function OrgTaskDrawer({ detail, role, onClose, onRefresh }) {
+        const task = detail.task;
+        const [progress, setProgress] = useState(task.progress);
+        const [note, setNote] = useState("");
+        const [comment, setComment] = useState("");
+        const [busy, setBusy] = useState(false);
+        const [error, setError] = useState("");
+        const [reason, setReason] = useState("");
+
+        const act = async function (fn) {
+          setBusy(true); setError("");
+          try { await fn(); await onRefresh(); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(false); }
+        };
+
+        const canUpdate = task.isRecipient || role === "PPS_ADMIN";
+
+        return (
+          <Drawer title={task.taskCode} onClose={onClose}>
+            <div className="flex flex-wrap items-center gap-2">
+              <OrgChip status={task.status} />
+              <HealthChip health={task.deadlineHealth} />
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{PRIORITY_LABEL[task.priority] || task.priority}</span>
+            </div>
+            <h2 className="mt-2 text-xl font-extrabold leading-snug">{task.title}</h2>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
+
+            <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-slate-50 p-3 text-center">
+              <div>
+                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Dikeluarkan oleh</p>
+                <p className="text-xs font-bold">{task.issuerName}</p>
+                <p className="text-[10px] text-slate-500">{task.issuerPosition}</p>
+              </div>
+              <span className="text-slate-400">→</span>
+              <div>
+                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Ditugaskan kepada</p>
+                <p className="text-xs font-bold">{task.assignment ? task.assignment.recipientName : "—"}</p>
+                <p className="text-[10px] text-slate-500">{task.assignment ? task.assignment.recipientPosition : ""}</p>
+              </div>
+            </div>
+
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <Detail label="Tarikh arahan" value={monthLabel(parseDate(task.issuedAt))} />
+              <Detail label="Tarikh akhir" value={(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")} />
+              <Detail label="Kemajuan" value={task.progress + "%"} />
+              <Detail label="Akaun diakui" value={task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"} />
+            </dl>
+
+            {canUpdate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
+              <section className="mt-4 rounded-xl border border-slate-200 p-3">
+                <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
+                <div className="mt-2 flex items-center gap-3">
+                  <input type="range" min="0" max="99" value={progress} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
+                  <span className="w-10 text-right font-mono text-xs font-bold">{progress}%</span>
+                </div>
+                <input value={note} onChange={function (e) { setNote(e.target.value); }} placeholder="Nota kemajuan (pilihan)" className="field mt-2" />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, note, task.version); setNote(""); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
+                  {!task.assignment || !task.assignment.acknowledgedAt ? (
+                    <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
+                  ) : null}
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  {task.isIssuer || role === "PPS_ADMIN" ? (
+                    <button disabled={busy} onClick={function () { const text = window.prompt("Sebab pembatalan:", ""); if (text) act(async function () { await callServer("cancelOperationalTask", task.taskId, text, task.version); }); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Batal tugasan</button>
+                  ) : null}
+                </div>
+              </section>
+            )}
+
+            {role === "PPS_ADMIN" && task.status === "COMPLETED" && (
+              <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <h3 className="text-sm font-bold text-amber-900">Buka semula tugasan</h3>
+                <input value={reason} onChange={function (e) { setReason(e.target.value); }} placeholder="Sebab membuka semula" className="field mt-2" />
+                <button disabled={busy || !reason.trim()} onClick={function () { act(async function () { await callServer("reopenOperationalTask", task.taskId, reason, task.version); setReason(""); }); }} className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Buka semula</button>
+              </section>
+            )}
+
+            <section className="mt-4">
+              <h3 className="text-sm font-bold">Perbincangan ({detail.comments.length})</h3>
+              <ul className="mt-2 space-y-2">
+                {detail.comments.map(function (item) {
+                  return (
+                    <li key={item.commentId} className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-[11px] font-bold">{item.authorName} <span className="font-normal text-slate-500">· {item.authorPosition}</span></p>
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.message}</p>
+                      <p className="mt-1 text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString("ms-MY")}</p>
+                    </li>
+                  );
+                })}
+                {!detail.comments.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-400">Belum ada komen.</li>}
+              </ul>
+              <div className="mt-2 flex gap-2">
+                <input value={comment} onChange={function (e) { setComment(e.target.value); }} placeholder="Tulis komen atau soalan" className="field" />
+                <button disabled={busy || !comment.trim()} onClick={function () { act(async function () { await callServer("addOperationalTaskComment", task.taskId, comment); setComment(""); }); }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Hantar</button>
+              </div>
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-bold">Sejarah aktiviti</h3>
+              <ul className="mt-2 space-y-2">
+                {detail.history.slice().reverse().map(function (entry) {
+                  return (
+                    <li key={entry.historyId} className="flex gap-2 text-[11px] text-slate-600">
+                      <span className="mt-1 h-1.5 w-1.5 flex-none rounded-full bg-slate-300" />
+                      <span>
+                        <strong className="text-slate-800">{ORG_STATUS_LABEL[entry.newStatus] || entry.newStatus}</strong>
+                        {" · "}{entry.previousProgress}% → {entry.newProgress}%
+                        {entry.updateNote ? " · " + entry.updateNote : ""}
+                        <span className="block text-[10px] text-slate-400">{new Date(entry.updatedAt).toLocaleString("ms-MY")} · {entry.updatedBy}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+                {!detail.history.length && <li className="text-[11px] text-slate-400">Tiada sejarah.</li>}
+              </ul>
+            </section>
+
+            {error && <p className="mt-3 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
+          </Drawer>
         );
       }
 

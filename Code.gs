@@ -757,3 +757,782 @@ function optionalIsoDate_(value, name) { if (!clean_(value)) return ''; if (!/^\
 function newId_(prefix) { return prefix + '-' + Utilities.getUuid(); }
 function now_() { return new Date().toISOString(); }
 function response_(payload) { return Object.assign({ ok: true }, payload); }
+
+/* ==================================================================== *
+ * Organisasi & Tugasan — operational organisation and task coordination
+ *
+ * Additive only. The tactical sheets (People, Objectives, Initiatives,
+ * Milestones, Tasks, AuditLog) are never restructured by this module.
+ * ==================================================================== */
+
+const ORG_SCHEMA_VERSION_ = 1;
+const ORG_STATUSES_ = ['PLANNING', 'ONGOING', 'COMPLETED'];
+const ORG_RECORD_STATES_ = ['DRAFT', 'PUBLISHED', 'CANCELLED'];
+const ORG_PRIORITIES_ = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
+const ORG_DUE_SOON_DAYS_ = 3;
+
+const ORG_SHEETS_ = {
+  Departments: ['departmentId', 'departmentCode', 'nameMY', 'nameEN', 'displayOrder', 'isActive', 'createdAt', 'updatedAt'],
+  Positions: ['positionId', 'positionCode', 'titleMY', 'titleEN', 'description', 'isActive', 'createdAt', 'updatedAt'],
+  OrgNodes: ['nodeId', 'departmentId', 'positionId', 'parentNodeId', 'displayOrder', 'isActive', 'createdAt', 'updatedAt'],
+  Appointments: ['appointmentId', 'userId', 'positionId', 'departmentId', 'appointmentType', 'effectiveFrom', 'effectiveTo', 'isActive', 'createdAt', 'updatedAt'],
+  OpTasks: ['taskId', 'taskCode', 'title', 'description', 'issuerUserId', 'issuerAppointmentId', 'issuerDepartmentId', 'issuerNameSnapshot', 'issuerPositionSnapshot',
+    'ownerDepartmentId', 'relatedProjectId', 'parentTaskId', 'priority', 'issuedAt', 'dueDate', 'dueTime', 'status', 'progress', 'recordState',
+    'completedAt', 'completedBy', 'createdAt', 'updatedAt', 'updatedBy', 'version', 'requestKey', 'cancelReason', 'reopenReason'],
+  OpTaskAssignments: ['assignmentId', 'taskId', 'recipientUserId', 'recipientAppointmentId', 'recipientDepartmentId', 'recipientNameSnapshot', 'recipientPositionSnapshot',
+    'assignmentRole', 'assignmentState', 'status', 'progress', 'assignedAt', 'acknowledgedAt', 'completedAt', 'updatedAt', 'version'],
+  OpTaskComments: ['commentId', 'taskId', 'authorUserId', 'authorAppointmentId', 'authorNameSnapshot', 'authorPositionSnapshot', 'message', 'createdAt', 'editedAt', 'isDeleted'],
+  OpTaskProgress: ['historyId', 'taskId', 'assignmentId', 'previousStatus', 'newStatus', 'previousProgress', 'newProgress', 'updateNote', 'updatedBy', 'updatedAt'],
+  OpNotifications: ['notificationId', 'recipientUserId', 'taskId', 'eventType', 'eventKey', 'title', 'message', 'isRead', 'createdAt', 'readAt']
+};
+
+const ORG_SEED_DEPARTMENTS_ = [
+  { code: 'PTD', nameMY: 'Pentadbiran', nameEN: 'Administration', order: 1 },
+  { code: 'AKD', nameMY: 'Akademik', nameEN: 'Academic', order: 2 },
+  { code: 'HES', nameMY: 'Hal Ehwal Siswazah', nameEN: 'Student Affairs', order: 3 }
+];
+
+const ORG_SEED_POSITIONS_ = [
+  { code: 'DEAN', titleMY: 'Dekan', titleEN: 'Dean', description: 'Ketua pusat pengajian' },
+  { code: 'DD_ACADEMIC', titleMY: 'Timbalan Dekan (Akademik)', titleEN: 'Deputy Dean (Academic)', description: '' },
+  { code: 'DD_STUDENT_AFFAIRS', titleMY: 'Timbalan Dekan (Hal Ehwal Siswazah)', titleEN: 'Deputy Dean (Student Affairs)', description: '' },
+  { code: 'COORD_ACADEMIC_PROGRAMME', titleMY: 'Penyelaras Program Akademik', titleEN: 'Academic Programme Coordinator', description: '' },
+  { code: 'COORD_QUALITY_ASSURANCE', titleMY: 'Penyelaras Jaminan Kualiti', titleEN: 'Quality Assurance Coordinator', description: '' },
+  { code: 'AR_ACADEMIC', titleMY: 'Penolong Pendaftar (Akademik)', titleEN: 'Assistant Registrar (Academic)', description: '' },
+  { code: 'AR_STUDENT_AFFAIRS', titleMY: 'Penolong Pendaftar (Hal Ehwal Siswazah)', titleEN: 'Assistant Registrar (Student Affairs)', description: '' },
+  { code: 'AR_ADMINISTRATION', titleMY: 'Penolong Pendaftar (Pentadbiran)', titleEN: 'Assistant Registrar (Administration)', description: '' }
+];
+
+const ORG_SEED_TREE_ = [
+  { department: 'PTD', parent: null, position: 'DEAN', order: 1 },
+  { department: 'PTD', parent: 'DEAN', position: 'AR_ADMINISTRATION', order: 1 },
+  { department: 'AKD', parent: null, position: 'DEAN', order: 1 },
+  { department: 'AKD', parent: 'DEAN', position: 'DD_ACADEMIC', order: 1 },
+  { department: 'AKD', parent: 'DEAN', position: 'AR_ACADEMIC', order: 2 },
+  { department: 'AKD', parent: 'DD_ACADEMIC', position: 'COORD_ACADEMIC_PROGRAMME', order: 1 },
+  { department: 'AKD', parent: 'DD_ACADEMIC', position: 'COORD_QUALITY_ASSURANCE', order: 2 },
+  { department: 'HES', parent: null, position: 'DEAN', order: 1 },
+  { department: 'HES', parent: 'DEAN', position: 'DD_STUDENT_AFFAIRS', order: 1 },
+  { department: 'HES', parent: 'DEAN', position: 'AR_STUDENT_AFFAIRS', order: 2 }
+];
+
+/** Names supplied by PPS. Matching is best-effort against People; unmatched
+ *  officers are reported so an administrator can complete the mapping. */
+const ORG_SEED_OFFICERS_ = [
+  { position: 'DEAN', department: 'PTD', name: 'Prof. Madya Dr. Is. Mutia Sobihah binti Abd Halim' },
+  { position: 'DEAN', department: 'AKD', name: 'Prof. Madya Dr. Is. Mutia Sobihah binti Abd Halim' },
+  { position: 'DEAN', department: 'HES', name: 'Prof. Madya Dr. Is. Mutia Sobihah binti Abd Halim' },
+  { position: 'AR_ADMINISTRATION', department: 'PTD', name: 'Arif Fahimi bin Chik Ros' },
+  { position: 'DD_ACADEMIC', department: 'AKD', name: 'Dr. Fathurrahman bin Lananan' },
+  { position: 'COORD_ACADEMIC_PROGRAMME', department: 'AKD', name: 'Dr. Fairuz binti Mohd Nasir' },
+  { position: 'COORD_QUALITY_ASSURANCE', department: 'AKD', name: 'Dr. Yusnita binti Yusof' },
+  { position: 'AR_ACADEMIC', department: 'AKD', name: 'Nur Fatin Hannani binti Imran' },
+  { position: 'DD_STUDENT_AFFAIRS', department: 'HES', name: 'Prof. Madya Dr. Wan Hishamudin bin Wan Jusoh' },
+  { position: 'AR_STUDENT_AFFAIRS', department: 'HES', name: 'Arif Fahimi bin Chik Ros' }
+];
+
+function readOrgTable_(ss, name) {
+  const sheet = ss.getSheetByName(name);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return readTable_(sheet);
+}
+
+function ensureOrgSheets_(ss) {
+  Object.keys(ORG_SHEETS_).forEach(function(name) {
+    let sheet = ss.getSheetByName(name);
+    if (!sheet) sheet = ss.insertSheet(name);
+    const headers = ORG_SHEETS_[name];
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.setFrozenRows(1);
+    } else {
+      const firstRow = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+      if (headers.some(function(header, index) { return firstRow[index] !== header; })) {
+        throw new Error('Sheet "' + name + '" has unexpected headers and was not modified.');
+      }
+    }
+  });
+}
+
+function orgAppend_(ss, name, record) {
+  const sheet = ss.getSheetByName(name);
+  sheet.appendRow(ORG_SHEETS_[name].map(function(header) { return record[header] === undefined ? '' : record[header]; }));
+}
+
+function orgReplace_(ss, name, rowNumber, record) {
+  const headers = ORG_SHEETS_[name];
+  ss.getSheetByName(name).getRange(rowNumber, 1, 1, headers.length)
+    .setValues([headers.map(function(header) { return record[header] === undefined ? '' : record[header]; })]);
+}
+
+function orgFind_(rows, key, value) {
+  return rows.filter(function(row) { return clean_(row[key]) === clean_(value); })[0] || null;
+}
+
+function orgIndex_(rows, key) {
+  const map = {};
+  rows.forEach(function(row) { map[clean_(row[key])] = row; });
+  return map;
+}
+
+function orgIdentity_() {
+  const identity = getSessionIdentity_();
+  const ss = openExecutionSpreadsheet_();
+  const person = findPerson_(ss.getSheetByName('People'), identity.email);
+  if (!person || !person.active) {
+    throw new Error('Akaun ' + identity.email + ' bukan pengguna aktif ruang kerja PPS. Hubungi PPS Admin.');
+  }
+  return { ss: ss, identity: identity, person: person, role: person.role, department: person.department };
+}
+
+function assertOrgReady_(ss) {
+  const missing = Object.keys(ORG_SHEETS_).filter(function(name) { return !ss.getSheetByName(name); });
+  if (missing.length) {
+    throw new Error('Modul Organisasi & Tugasan belum disediakan (' + missing.join(', ') + '). Jalankan "Sediakan Modul Organisasi" dalam Tetapan.');
+  }
+}
+
+function normalizeOrgName_(value) {
+  return clean_(value).toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\b(prof|madya|dr|hj|hjh|haji|bin|binti|bt|b)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchPersonByName_(people, name) {
+  const target = normalizeOrgName_(name);
+  if (!target) return null;
+  const exact = people.filter(function(person) { return normalizeOrgName_(person.displayName) === target; })[0];
+  if (exact) return exact;
+  const targetTokens = target.split(' ').filter(Boolean);
+  let best = null;
+  let bestScore = 0;
+  people.forEach(function(person) {
+    const tokens = normalizeOrgName_(person.displayName).split(' ').filter(Boolean);
+    if (!tokens.length) return;
+    const hits = targetTokens.filter(function(token) { return tokens.indexOf(token) !== -1; }).length;
+    if (hits >= 3 && hits > bestScore) { best = person; bestScore = hits; }
+  });
+  return best;
+}
+
+/* ------------------------------------------------------------------ *
+ * Migration / seeding
+ * ------------------------------------------------------------------ */
+
+function migrateOrganisationModel() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menyediakan modul organisasi.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = context.ss;
+    ensureOrgSheets_(ss);
+    const now = now_();
+    const report = { departments: 0, positions: 0, nodes: 0, appointments: 0, vacancies: [], unmatched: [] };
+
+    const departments = readOrgTable_(ss, 'Departments');
+    ORG_SEED_DEPARTMENTS_.forEach(function(seed) {
+      if (orgFind_(departments, 'departmentCode', seed.code)) return;
+      const record = {
+        departmentId: newId_('DEPARTMENT'), departmentCode: seed.code, nameMY: seed.nameMY, nameEN: seed.nameEN,
+        displayOrder: seed.order, isActive: true, createdAt: now, updatedAt: now
+      };
+      orgAppend_(ss, 'Departments', record);
+      departments.push(record);
+      report.departments += 1;
+    });
+
+    const positions = readOrgTable_(ss, 'Positions');
+    ORG_SEED_POSITIONS_.forEach(function(seed) {
+      if (orgFind_(positions, 'positionCode', seed.code)) return;
+      const record = {
+        positionId: newId_('POSITION'), positionCode: seed.code, titleMY: seed.titleMY, titleEN: seed.titleEN,
+        description: seed.description || '', isActive: true, createdAt: now, updatedAt: now
+      };
+      orgAppend_(ss, 'Positions', record);
+      positions.push(record);
+      report.positions += 1;
+    });
+
+    const nodes = readOrgTable_(ss, 'OrgNodes');
+    ORG_SEED_TREE_.forEach(function(seed) {
+      const department = orgFind_(departments, 'departmentCode', seed.department);
+      const position = orgFind_(positions, 'positionCode', seed.position);
+      const parent = seed.parent ? orgFind_(positions, 'positionCode', seed.parent) : null;
+      if (!department || !position) return;
+      const parentRecord = parent ? nodes.filter(function(node) {
+        return clean_(node.departmentId) === clean_(department.departmentId) && clean_(node.positionId) === clean_(parent.positionId);
+      })[0] : null;
+      const exists = nodes.filter(function(node) {
+        return clean_(node.departmentId) === clean_(department.departmentId) && clean_(node.positionId) === clean_(position.positionId);
+      })[0];
+      if (exists) return;
+      const record = {
+        nodeId: newId_('NODE'), departmentId: department.departmentId, positionId: position.positionId,
+        parentNodeId: parentRecord ? parentRecord.nodeId : '', displayOrder: seed.order || 1,
+        isActive: true, createdAt: now, updatedAt: now
+      };
+      orgAppend_(ss, 'OrgNodes', record);
+      nodes.push(record);
+      report.nodes += 1;
+    });
+
+    const people = readOrgTable_(ss, 'People').filter(function(person) { return String(person.active).toLowerCase() === 'true' || person.active === true; });
+    const appointments = readOrgTable_(ss, 'Appointments');
+    ORG_SEED_OFFICERS_.forEach(function(seed) {
+      const department = orgFind_(departments, 'departmentCode', seed.department);
+      const position = orgFind_(positions, 'positionCode', seed.position);
+      if (!department || !position) return;
+      const person = matchPersonByName_(people, seed.name);
+      if (!person) {
+        if (report.unmatched.indexOf(seed.name) === -1) report.unmatched.push(seed.name);
+        return;
+      }
+      const exists = appointments.filter(function(appointment) {
+        return clean_(appointment.departmentId) === clean_(department.departmentId) &&
+          clean_(appointment.positionId) === clean_(position.positionId) &&
+          clean_(appointment.userId).toLowerCase() === clean_(person.email).toLowerCase() &&
+          (appointment.isActive === true || String(appointment.isActive).toLowerCase() === 'true');
+      })[0];
+      if (exists) return;
+      const record = {
+        appointmentId: newId_('APPOINTMENT'), userId: clean_(person.email).toLowerCase(), positionId: position.positionId,
+        departmentId: department.departmentId, appointmentType: 'PERMANENT', effectiveFrom: '', effectiveTo: '',
+        isActive: true, createdAt: now, updatedAt: now
+      };
+      orgAppend_(ss, 'Appointments', record);
+      appointments.push(record);
+      report.appointments += 1;
+    });
+
+    writeAudit_(ss, 'OrganisationModel', 'SCHEMA-' + ORG_SCHEMA_VERSION_, 'MIGRATED', '', ORG_SCHEMA_VERSION_, context.identity, report);
+    return response_({ report: report, schemaVersion: ORG_SCHEMA_VERSION_ });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Reads
+ * ------------------------------------------------------------------ */
+
+function buildOrgSnapshot_(ss) {
+  const departments = readOrgTable_(ss, 'Departments').filter(isActiveRow_).sort(function(a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+  const positions = readOrgTable_(ss, 'Positions').filter(isActiveRow_);
+  const nodes = readOrgTable_(ss, 'OrgNodes').filter(isActiveRow_);
+  const appointments = readOrgTable_(ss, 'Appointments').filter(isActiveRow_);
+  const people = readOrgTable_(ss, 'People').filter(function(person) {
+    return person.active === true || String(person.active).toLowerCase() === 'true';
+  }).map(function(person) {
+    return { personId: person.personId, email: clean_(person.email).toLowerCase(), displayName: person.displayName, role: person.role, department: person.department };
+  });
+  const peopleByEmail = orgIndex_(people, 'email');
+  const enrichedAppointments = appointments.map(function(appointment) {
+    const person = peopleByEmail[clean_(appointment.userId).toLowerCase()] || null;
+    return {
+      appointmentId: appointment.appointmentId, userId: clean_(appointment.userId).toLowerCase(),
+      positionId: appointment.positionId, departmentId: appointment.departmentId,
+      appointmentType: appointment.appointmentType || 'PERMANENT',
+      effectiveFrom: appointment.effectiveFrom, effectiveTo: appointment.effectiveTo,
+      displayName: person ? person.displayName : '', email: person ? person.email : '',
+      vacant: !person
+    };
+  });
+  return { departments: departments, positions: positions, nodes: nodes, appointments: enrichedAppointments, people: people };
+}
+
+function isActiveRow_(row) {
+  return row.isActive === true || String(row.isActive).toLowerCase() === 'true';
+}
+
+function getOrganisationBootstrap() {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const snapshot = buildOrgSnapshot_(ss);
+  const myAppointments = snapshot.appointments.filter(function(appointment) {
+    return appointment.email === context.identity.email;
+  });
+  return response_({
+    schemaVersion: ORG_SCHEMA_VERSION_,
+    me: {
+      email: context.identity.email, displayName: context.person.displayName, role: context.role,
+      department: context.department, appointments: myAppointments
+    },
+    departments: snapshot.departments,
+    positions: snapshot.positions,
+    nodes: snapshot.nodes,
+    appointments: snapshot.appointments,
+    people: snapshot.people
+  });
+}
+
+function loadOperationalTasks_(ss) {
+  const tasks = readOrgTable_(ss, 'OpTasks');
+  const assignments = readOrgTable_(ss, 'OpTaskAssignments');
+  const assignmentsByTask = {};
+  assignments.forEach(function(assignment) {
+    const key = clean_(assignment.taskId);
+    if (!assignmentsByTask[key]) assignmentsByTask[key] = [];
+    assignmentsByTask[key].push(assignment);
+  });
+  return tasks.map(function(task) {
+    return Object.assign({}, task, { assignments: assignmentsByTask[clean_(task.taskId)] || [] });
+  });
+}
+
+function deadlineHealth_(task) {
+  const status = clean_(task.status);
+  const dueDate = clean_(task.dueDate);
+  if (!dueDate) return 'NO_DEADLINE';
+  const dueTime = clean_(task.dueTime) || '23:59';
+  const due = new Date(dueDate + 'T' + (dueTime.length === 5 ? dueTime : '23:59') + ':00+08:00');
+  if (isNaN(due.getTime())) return 'NO_DEADLINE';
+  const completedAt = clean_(task.completedAt);
+  if (status === 'COMPLETED') {
+    if (!completedAt) return 'COMPLETED';
+    return new Date(completedAt) <= due ? 'COMPLETED_ON_TIME' : 'COMPLETED_LATE';
+  }
+  if (clean_(task.recordState) === 'CANCELLED') return 'CANCELLED';
+  const now = new Date();
+  if (now > due) return 'OVERDUE';
+  const days = (due - now) / 86400000;
+  if (days <= 0.5) return 'DUE_TODAY';
+  if (days <= ORG_DUE_SOON_DAYS_) return 'DUE_SOON';
+  return 'ON_TRACK';
+}
+
+function taskView_(task, me, peopleByEmail) {
+  const accountable = (task.assignments || []).filter(function(assignment) {
+    return clean_(assignment.assignmentRole || 'ACCOUNTABLE') === 'ACCOUNTABLE';
+  })[0] || (task.assignments || [])[0] || null;
+  return {
+    taskId: task.taskId, taskCode: task.taskCode, title: task.title, description: task.description,
+    issuerUserId: clean_(task.issuerUserId).toLowerCase(), issuerName: task.issuerNameSnapshot, issuerPosition: task.issuerPositionSnapshot,
+    issuerDepartmentId: task.issuerDepartmentId, ownerDepartmentId: task.ownerDepartmentId,
+    relatedProjectId: task.relatedProjectId, parentTaskId: task.parentTaskId,
+    priority: task.priority || 'NORMAL', issuedAt: task.issuedAt, dueDate: task.dueDate, dueTime: task.dueTime,
+    status: task.status, progress: Number(task.progress || 0), recordState: task.recordState || 'PUBLISHED',
+    completedAt: task.completedAt, completedBy: task.completedBy,
+    createdAt: task.createdAt, updatedAt: task.updatedAt, version: Number(task.version || 1),
+    deadlineHealth: deadlineHealth_(task),
+    assignment: accountable ? {
+      assignmentId: accountable.assignmentId,
+      recipientUserId: clean_(accountable.recipientUserId).toLowerCase(),
+      recipientName: accountable.recipientNameSnapshot,
+      recipientPosition: accountable.recipientPositionSnapshot,
+      recipientDepartmentId: accountable.recipientDepartmentId,
+      status: accountable.status || task.status,
+      progress: Number(accountable.progress === '' ? task.progress : accountable.progress || 0),
+      acknowledgedAt: accountable.acknowledgedAt,
+      assignmentState: accountable.assignmentState || 'ASSIGNED'
+    } : null,
+    isIssuer: clean_(task.issuerUserId).toLowerCase() === me.email,
+    isRecipient: accountable ? clean_(accountable.recipientUserId).toLowerCase() === me.email : false
+  };
+}
+
+function visibleTasksFor_(tasks, context) {
+  const role = context.role;
+  const department = context.department;
+  return tasks.filter(function(task) {
+    if (role === 'PPS_ADMIN') return true;
+    const taskView = taskView_(task, { email: context.identity.email }, {});
+    if (taskView.isIssuer || taskView.isRecipient) return true;
+    if (role === 'DEPARTMENT_LEAD' && (clean_(task.ownerDepartmentId) === clean_(department) || clean_(task.issuerDepartmentId) === clean_(department))) return true;
+    return false;
+  });
+}
+
+function getOperationalTaskSummary() {
+  const context = orgIdentity_();
+  assertOrgReady_(context.ss);
+  const tasks = visibleTasksFor_(loadOperationalTasks_(context.ss), context)
+    .filter(function(task) { return clean_(task.recordState) !== 'DRAFT'; });
+  const summary = { active: 0, planning: 0, ongoing: 0, overdue: 0, dueSoon: 0, completed: 0, awaitingAck: 0, cancelled: 0, byDepartment: {} };
+  const departmentNames = orgIndex_(readOrgTable_(context.ss, 'Departments'), 'departmentId');
+  tasks.forEach(function(task) {
+    const view = taskView_(task, { email: context.identity.email }, {});
+    const departmentId = clean_(task.ownerDepartmentId) || 'UNASSIGNED';
+    if (!summary.byDepartment[departmentId]) {
+      summary.byDepartment[departmentId] = {
+        name: departmentNames[departmentId] ? departmentNames[departmentId].nameMY : 'Tanpa jabatan',
+        active: 0, overdue: 0, completed: 0
+      };
+    }
+    if (clean_(task.recordState) === 'CANCELLED') { summary.cancelled += 1; return; }
+    if (view.status === 'COMPLETED') {
+      summary.completed += 1;
+      summary.byDepartment[departmentId].completed += 1;
+      return;
+    }
+    summary.active += 1;
+    summary.byDepartment[departmentId].active += 1;
+    if (view.status === 'PLANNING') summary.planning += 1;
+    if (view.status === 'ONGOING') summary.ongoing += 1;
+    if (view.deadlineHealth === 'OVERDUE') { summary.overdue += 1; summary.byDepartment[departmentId].overdue += 1; }
+    if (view.deadlineHealth === 'DUE_SOON' || view.deadlineHealth === 'DUE_TODAY') summary.dueSoon += 1;
+    if (view.isRecipient && view.assignment && !view.assignment.acknowledgedAt) summary.awaitingAck += 1;
+  });
+  return response_({ summary: summary });
+}
+
+function getOperationalTasks(options) {
+  const context = orgIdentity_();
+  assertOrgReady_(context.ss);
+  options = options || {};
+  const me = { email: context.identity.email };
+  const departments = orgIndex_(readOrgTable_(context.ss, 'Departments'), 'departmentId');
+  let tasks = visibleTasksFor_(loadOperationalTasks_(context.ss), context);
+  if (options.scope === 'mine') tasks = tasks.filter(function(task) { const v = taskView_(task, me, {}); return v.isRecipient || v.isIssuer; });
+  if (options.scope === 'issued') tasks = tasks.filter(function(task) { return taskView_(task, me, {}).isIssuer; });
+  if (options.scope === 'archive') tasks = tasks.filter(function(task) { return taskView_(task, me, {}).status === 'COMPLETED'; });
+  else if (!options.includeCompleted) tasks = tasks.filter(function(task) { return taskView_(task, me, {}).status !== 'COMPLETED'; });
+  if (options.departmentId && options.departmentId !== 'ALL') {
+    tasks = tasks.filter(function(task) {
+      return clean_(task.ownerDepartmentId) === clean_(options.departmentId) || clean_(task.issuerDepartmentId) === clean_(options.departmentId);
+    });
+  }
+  const needle = clean_(options.query).toLowerCase();
+  if (needle) {
+    tasks = tasks.filter(function(task) {
+      return [task.title, task.description, task.issuerNameSnapshot, task.taskCode].some(function(value) {
+        return clean_(value).toLowerCase().indexOf(needle) !== -1;
+      }) || (task.assignments || []).some(function(assignment) {
+        return clean_(assignment.recipientNameSnapshot).toLowerCase().indexOf(needle) !== -1;
+      });
+    });
+  }
+  const views = tasks.map(function(task) { return taskView_(task, me, {}); });
+  views.forEach(function(view) { view.departmentName = departments[view.ownerDepartmentId] ? departments[view.ownerDepartmentId].nameMY : ''; });
+  const rank = { OVERDUE: 0, DUE_TODAY: 1, DUE_SOON: 2, ON_TRACK: 3, COMPLETED_LATE: 4, COMPLETED_ON_TIME: 5, CANCELLED: 6, NO_DEADLINE: 7 };
+  views.sort(function(a, b) { return (rank[a.deadlineHealth] === undefined ? 9 : rank[a.deadlineHealth]) - (rank[b.deadlineHealth] === undefined ? 9 : rank[b.deadlineHealth]); });
+  return response_({ tasks: views });
+}
+
+function getOperationalTaskDetail(taskId) {
+  const context = orgIdentity_();
+  assertOrgReady_(context.ss);
+  const ss = context.ss;
+  const tasks = loadOperationalTasks_(ss);
+  const task = orgFind_(tasks, 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  if (!view.isIssuer && !view.isRecipient && context.role !== 'PPS_ADMIN' && !(context.role === 'DEPARTMENT_LEAD' && clean_(task.ownerDepartmentId) === clean_(context.department))) {
+    throw new Error('Anda tiada kebenaran untuk melihat tugasan ini.');
+  }
+  const comments = readOrgTable_(ss, 'OpTaskComments')
+    .filter(function(comment) { return clean_(comment.taskId) === clean_(taskId) && String(comment.isDeleted).toLowerCase() !== 'true'; })
+    .sort(function(a, b) { return new Date(a.createdAt) - new Date(b.createdAt); });
+  const history = readOrgTable_(ss, 'OpTaskProgress')
+    .filter(function(entry) { return clean_(entry.taskId) === clean_(taskId); })
+    .sort(function(a, b) { return new Date(a.updatedAt) - new Date(b.updatedAt); });
+  return response_({
+    task: view,
+    comments: comments.map(function(comment) {
+      return {
+        commentId: comment.commentId, authorName: comment.authorNameSnapshot, authorPosition: comment.authorPositionSnapshot,
+        authorUserId: clean_(comment.authorUserId).toLowerCase(), message: comment.message, createdAt: comment.createdAt
+      };
+    }),
+    history: history.map(function(entry) {
+      return {
+        historyId: entry.historyId, previousStatus: entry.previousStatus, newStatus: entry.newStatus,
+        previousProgress: entry.previousProgress, newProgress: entry.newProgress,
+        updateNote: entry.updateNote, updatedBy: entry.updatedBy, updatedAt: entry.updatedAt
+      };
+    })
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Mutations
+ * ------------------------------------------------------------------ */
+
+function orgAppointmentById_(appointments, id) {
+  const appointment = orgFind_(appointments, 'appointmentId', id);
+  if (!appointment || !isActiveRow_(appointment)) throw new Error('Appointment tidak sah atau tidak aktif.');
+  return appointment;
+}
+
+function assertOperationalIssuer_(context, appointment) {
+  if (clean_(appointment.userId).toLowerCase() !== context.identity.email && context.role !== 'PPS_ADMIN') {
+    throw new Error('Anda hanya boleh mengeluarkan arahan di bawah appointment anda sendiri.');
+  }
+}
+
+function createOperationalTask(payload) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const requestKey = clean_(payload.requestKey);
+  if (requestKey) {
+    const existing = orgFind_(readOrgTable_(ss, 'OpTasks'), 'requestKey', requestKey);
+    if (existing) return response_({ task: taskView_(Object.assign({}, existing, { assignments: readOrgTable_(ss, 'OpTaskAssignments').filter(function(a) { return clean_(a.taskId) === clean_(existing.taskId); }) }), { email: context.identity.email }, {}), duplicate: true });
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const appointments = readOrgTable_(ss, 'Appointments').filter(isActiveRow_);
+    const positions = orgIndex_(readOrgTable_(ss, 'Positions'), 'positionId');
+    const departments = orgIndex_(readOrgTable_(ss, 'Departments'), 'departmentId');
+    const issuerAppointment = orgAppointmentById_(appointments, required_(payload.issuerAppointmentId, 'issuerAppointmentId'));
+    assertOperationalIssuer_(context, issuerAppointment);
+    const recipientAppointment = orgAppointmentById_(appointments, required_(payload.recipientAppointmentId, 'recipientAppointmentId'));
+    if (!clean_(recipientAppointment.userId)) throw new Error('Jawatan penerima masih kosong. Lantik pegawai terlebih dahulu.');
+    const priority = clean_(payload.priority) || 'NORMAL';
+    if (ORG_PRIORITIES_.indexOf(priority) === -1) throw new Error('Priority tidak sah.');
+    const dueDate = isoDate_(payload.dueDate, 'dueDate');
+    const dueTime = clean_(payload.dueTime);
+    if (dueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) throw new Error('dueTime mesti dalam format HH:mm.');
+    const recordState = clean_(payload.recordState) === 'DRAFT' ? 'DRAFT' : 'PUBLISHED';
+    const now = now_();
+    const taskId = newId_('OPTASK');
+    const ownerDepartmentId = clean_(recipientAppointment.departmentId);
+    const issuerPosition = positions[issuerAppointment.positionId] ? positions[issuerAppointment.positionId].titleMY : '';
+    const recipientPosition = positions[recipientAppointment.positionId] ? positions[recipientAppointment.positionId].titleMY : '';
+    const peopleByEmail = {};
+    readOrgTable_(ss, 'People').forEach(function(person) { peopleByEmail[clean_(person.email).toLowerCase()] = person; });
+    const recipientPerson = peopleByEmail[clean_(recipientAppointment.userId).toLowerCase()];
+    const task = {
+      taskId: taskId, taskCode: 'T-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyMMdd') + '-' + String(readOrgTable_(ss, 'OpTasks').length + 1).padStart(3, '0'),
+      title: required_(payload.title, 'title'), description: required_(payload.description, 'description'),
+      issuerUserId: context.identity.email, issuerAppointmentId: issuerAppointment.appointmentId,
+      issuerDepartmentId: issuerAppointment.departmentId, issuerNameSnapshot: context.person.displayName || context.identity.email,
+      issuerPositionSnapshot: issuerPosition, ownerDepartmentId: ownerDepartmentId,
+      relatedProjectId: clean_(payload.relatedProjectId), parentTaskId: clean_(payload.parentTaskId),
+      priority: priority, issuedAt: now, dueDate: dueDate, dueTime: dueTime,
+      status: 'PLANNING', progress: 0, recordState: recordState,
+      completedAt: '', completedBy: '', createdAt: now, updatedAt: now, updatedBy: context.identity.email,
+      version: 1, requestKey: requestKey, cancelReason: '', reopenReason: ''
+    };
+    orgAppend_(ss, 'OpTasks', task);
+    const assignment = {
+      assignmentId: newId_('ASSIGNMENT'), taskId: taskId, recipientUserId: clean_(recipientAppointment.userId).toLowerCase(),
+      recipientAppointmentId: recipientAppointment.appointmentId, recipientDepartmentId: recipientAppointment.departmentId,
+      recipientNameSnapshot: recipientPerson ? (recipientPerson.displayName || recipientPerson.email) : clean_(recipientAppointment.userId),
+      recipientPositionSnapshot: recipientPosition, assignmentRole: 'ACCOUNTABLE', assignmentState: recordState === 'DRAFT' ? 'DRAFT' : 'ASSIGNED',
+      status: 'PLANNING', progress: 0, assignedAt: now, acknowledgedAt: '', completedAt: '', updatedAt: now, version: 1
+    };
+    orgAppend_(ss, 'OpTaskAssignments', assignment);
+    if (recordState === 'PUBLISHED') {
+      notifyUser_(ss, assignment.recipientUserId, taskId, 'TASK_ASSIGNED', 'Tugasan baharu: ' + task.title, context.person.displayName + ' (' + issuerPosition + ') menugaskan anda tugasan ' + task.taskCode + '.');
+    }
+    writeAudit_(ss, 'OperationalTask', taskId, recordState === 'DRAFT' ? 'DRAFT_CREATED' : 'CREATED', '', 1, context.identity, {
+      title: task.title, ownerDepartmentId: ownerDepartmentId, recipientUserId: assignment.recipientUserId, departmentName: departments[ownerDepartmentId] ? departments[ownerDepartmentId].nameMY : ''
+    });
+    return response_({ task: taskView_(Object.assign({}, task, { assignments: [assignment] }), { email: context.identity.email }, {}) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function notifyUser_(ss, userId, taskId, eventType, title, message) {
+  const email = clean_(userId).toLowerCase();
+  if (!email) return;
+  const eventKey = eventType + ':' + taskId + ':' + email;
+  const existing = orgFind_(readOrgTable_(ss, 'OpNotifications'), 'eventKey', eventKey);
+  if (existing) return;
+  orgAppend_(ss, 'OpNotifications', {
+    notificationId: newId_('NOTIFICATION'), recipientUserId: email, taskId: taskId, eventType: eventType,
+    eventKey: eventKey, title: title, message: message, isRead: false, createdAt: now_(), readAt: ''
+  });
+}
+
+function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const taskSheet = ss.getSheetByName('OpTasks');
+    const located = findById_(taskSheet, 'taskId', required_(taskId, 'taskId'));
+    assertVersion_(located.record, expectedVersion);
+    const assignmentSheet = ss.getSheetByName('OpTaskAssignments');
+    const assignments = readTable_(assignmentSheet).map(function(assignment, index) { return { record: assignment, row: index + 2 }; });
+    const assignment = assignments.filter(function(entry) {
+      return clean_(entry.record.taskId) === clean_(taskId) && clean_(entry.record.assignmentRole || 'ACCOUNTABLE') === 'ACCOUNTABLE';
+    })[0];
+    if (!assignment) throw new Error('Assignment untuk tugasan ini tidak dijumpai.');
+    const before = { task: located.record, assignment: assignment.record };
+    const outcome = mutator({ context: context, task: located.record, assignment: assignment.record });
+    const taskUpdate = Object.assign({}, located.record, outcome.task, { updatedAt: now_(), updatedBy: context.identity.email, version: Number(located.record.version) + 1 });
+    const assignmentUpdate = Object.assign({}, assignment.record, outcome.assignment, { updatedAt: now_(), version: Number(assignment.record.version || 1) + 1 });
+    orgReplace_(ss, 'OpTasks', located.row, taskUpdate);
+    orgReplace_(ss, 'OpTaskAssignments', assignment.row, assignmentUpdate);
+    if (outcome.history) {
+      orgAppend_(ss, 'OpTaskProgress', {
+        historyId: newId_('HISTORY'), taskId: taskId, assignmentId: assignment.record.assignmentId,
+        previousStatus: before.task.status, newStatus: taskUpdate.status,
+        previousProgress: before.task.progress, newProgress: taskUpdate.progress,
+        updateNote: outcome.history, updatedBy: context.identity.email, updatedAt: now_()
+      });
+    }
+    (outcome.notifications || []).forEach(function(notification) {
+      notifyUser_(ss, notification.userId, taskId, notification.eventType, notification.title, notification.message);
+    });
+    writeAudit_(ss, 'OperationalTask', taskId, outcome.action || 'UPDATED', before.task.version, taskUpdate.version, context.identity, {
+      before: { status: before.task.status, progress: before.task.progress, dueDate: before.task.dueDate },
+      after: { status: taskUpdate.status, progress: taskUpdate.progress, dueDate: taskUpdate.dueDate },
+      reason: outcome.reason || ''
+    });
+    return response_({ task: taskView_(Object.assign({}, taskUpdate, { assignments: [assignmentUpdate] }), { email: context.identity.email }, {}) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function acknowledgeOperationalTask(taskId, expectedVersion) {
+  return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email) {
+      throw new Error('Hanya pegawai bertanggungjawab boleh mengakui arahan ini.');
+    }
+    if (clean_(state.assignment.acknowledgedAt)) return { task: {}, assignment: {}, action: 'ACKNOWLEDGED' };
+    return {
+      task: {}, assignment: { acknowledgedAt: now_(), assignmentState: 'ACKNOWLEDGED' }, action: 'ACKNOWLEDGED',
+      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_ACKNOWLEDGED', title: 'Arahan diakui', message: state.context.person.displayName + ' telah mengakui arahan ' + state.task.taskCode + '.' }]
+    };
+  });
+}
+
+function updateOperationalTaskProgress(taskId, progress, note, expectedVersion) {
+  return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email && state.context.role !== 'PPS_ADMIN') {
+      throw new Error('Hanya pegawai bertanggungjawab boleh mengemas kini kemajuan.');
+    }
+    if (clean_(state.task.status) === 'COMPLETED') throw new Error('Tugasan telah selesai. Gunakan tindakan buka semula.');
+    if (clean_(state.task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
+    const value = Number(progress);
+    if (isNaN(value) || value < 0 || value > 100) throw new Error('Kemajuan mesti antara 0 dan 100.');
+    const rounded = Math.round(value);
+    if (rounded === 100) throw new Error('Gunakan tindakan "Selesai" untuk menutup tugasan pada 100%.');
+    const status = rounded > 0 ? 'ONGOING' : (clean_(state.task.status) === 'ONGOING' ? 'ONGOING' : 'PLANNING');
+    return {
+      task: { progress: rounded, status: status }, assignment: { progress: rounded, status: status },
+      history: clean_(note) || ('Kemajuan dikemas kini kepada ' + rounded + '%.'),
+      action: 'PROGRESS_UPDATED',
+      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_PROGRESS', title: 'Kemajuan tugasan dikemas kini', message: state.context.person.displayName + ' mengemas kini ' + state.task.taskCode + ' kepada ' + rounded + '%.' }]
+    };
+  });
+}
+
+function completeOperationalTask(taskId, note, expectedVersion) {
+  return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email && state.context.role !== 'PPS_ADMIN') {
+      throw new Error('Hanya pegawai bertanggungjawab boleh menyelesaikan tugasan ini.');
+    }
+    if (clean_(state.task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
+    const now = now_();
+    return {
+      task: { status: 'COMPLETED', progress: 100, completedAt: now, completedBy: state.context.identity.email, recordState: 'PUBLISHED' },
+      assignment: { status: 'COMPLETED', progress: 100, completedAt: now, assignmentState: 'COMPLETED' },
+      history: clean_(note) || 'Tugasan diselesaikan.',
+      action: 'COMPLETED',
+      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_COMPLETED', title: 'Tugasan selesai', message: state.context.person.displayName + ' telah menyelesaikan ' + state.task.taskCode + '.' }]
+    };
+  });
+}
+
+function reopenOperationalTask(taskId, reason, expectedVersion) {
+  return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (state.context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh membuka semula tugasan.');
+    if (clean_(state.task.status) !== 'COMPLETED') throw new Error('Hanya tugasan selesai boleh dibuka semula.');
+    const text = required_(reason, 'reason');
+    return {
+      task: { status: 'ONGOING', progress: 99, completedAt: '', completedBy: '', reopenReason: text },
+      assignment: { status: 'ONGOING', progress: 99, completedAt: '', assignmentState: 'REOPENED' },
+      history: 'Dibuka semula: ' + text, action: 'REOPENED', reason: text,
+      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_REOPENED', title: 'Tugasan dibuka semula', message: state.task.taskCode + ' dibuka semula oleh ' + state.context.person.displayName + '.' }]
+    };
+  });
+}
+
+function cancelOperationalTask(taskId, reason, expectedVersion) {
+  return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (clean_(state.task.issuerUserId).toLowerCase() !== state.context.identity.email && state.context.role !== 'PPS_ADMIN') {
+      throw new Error('Hanya pemberi arahan atau PPS Admin boleh membatalkan tugasan.');
+    }
+    const text = required_(reason, 'reason');
+    return {
+      task: { recordState: 'CANCELLED', cancelReason: text },
+      assignment: { assignmentState: 'CANCELLED' },
+      history: 'Dibatalkan: ' + text, action: 'CANCELLED', reason: text,
+      notifications: [{ userId: state.assignment.recipientUserId, eventType: 'TASK_CANCELLED', title: 'Tugasan dibatalkan', message: state.task.taskCode + ' dibatalkan oleh ' + state.context.person.displayName + '.' }]
+    };
+  });
+}
+
+function addOperationalTaskComment(taskId, message) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const tasks = loadOperationalTasks_(ss);
+  const task = orgFind_(tasks, 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  const isManager = context.role === 'PPS_ADMIN' || (context.role === 'DEPARTMENT_LEAD' && clean_(task.ownerDepartmentId) === clean_(context.department));
+  if (!view.isIssuer && !view.isRecipient && !isManager) throw new Error('Anda bukan peserta tugasan ini.');
+  const body = required_(message, 'message');
+  if (body.length > 4000) throw new Error('Komen terlalu panjang (maksimum 4000 aksara).');
+  const appointment = orgFind_(readOrgTable_(ss, 'Appointments').filter(isActiveRow_), 'userId', context.identity.email);
+  const now = now_();
+  const comment = {
+    commentId: newId_('COMMENT'), taskId: taskId, authorUserId: context.identity.email,
+    authorAppointmentId: appointment ? appointment.appointmentId : '',
+    authorNameSnapshot: context.person.displayName || context.identity.email,
+    authorPositionSnapshot: appointment ? (orgFind_(readOrgTable_(ss, 'Positions'), 'positionId', appointment.positionId) || {}).titleMY || '' : '',
+    message: body, createdAt: now, editedAt: '', isDeleted: false
+  };
+  orgAppend_(ss, 'OpTaskComments', comment);
+  const recipients = [];
+  if (view.issuerUserId && view.issuerUserId !== context.identity.email) recipients.push(view.issuerUserId);
+  if (view.assignment && view.assignment.recipientUserId && view.assignment.recipientUserId !== context.identity.email) recipients.push(view.assignment.recipientUserId);
+  recipients.forEach(function(userId) {
+    notifyUser_(ss, userId, taskId, 'TASK_COMMENT', 'Komen baharu', context.person.displayName + ' mengulas pada ' + task.taskCode + ': ' + body.slice(0, 120));
+  });
+  writeAudit_(ss, 'OperationalTask', taskId, 'COMMENTED', '', '', context.identity, { commentId: comment.commentId });
+  return response_({ comment: comment });
+}
+
+function getOrganisationalNotifications() {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  if (!ss.getSheetByName('OpNotifications')) return response_({ notifications: [], unread: 0 });
+  const notifications = readOrgTable_(ss, 'OpNotifications')
+    .filter(function(notification) { return clean_(notification.recipientUserId).toLowerCase() === context.identity.email; })
+    .sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); })
+    .slice(0, 50);
+  return response_({
+    unread: notifications.filter(function(notification) { return String(notification.isRead).toLowerCase() !== 'true'; }).length,
+    notifications: notifications.map(function(notification) {
+      return {
+        notificationId: notification.notificationId, taskId: notification.taskId, eventType: notification.eventType,
+        title: notification.title, message: notification.message,
+        isRead: String(notification.isRead).toLowerCase() === 'true', createdAt: notification.createdAt
+      };
+    })
+  });
+}
+
+function markOrganisationalNotificationsRead(notificationIds) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  const sheet = ss.getSheetByName('OpNotifications');
+  if (!sheet) return response_({ updated: 0 });
+  const ids = (notificationIds || []).map(clean_);
+  const markAll = ids.length === 0 || ids.indexOf('ALL') !== -1;
+  const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+  let updated = 0;
+  rows.forEach(function(entry) {
+    if (clean_(entry.record.recipientUserId).toLowerCase() !== context.identity.email) return;
+    if (!markAll && ids.indexOf(clean_(entry.record.notificationId)) === -1) return;
+    if (String(entry.record.isRead).toLowerCase() === 'true') return;
+    orgReplace_(ss, 'OpNotifications', entry.row, Object.assign({}, entry.record, { isRead: true, readAt: now_() }));
+    updated += 1;
+  });
+  return response_({ updated: updated });
+}

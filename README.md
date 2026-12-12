@@ -49,6 +49,22 @@ The dashboard database id is **not** stored in this repository. Configure it onc
 - Because the script runs as the deploying account, **users no longer need Editor access to the spreadsheet** — only the deploying account does.
 - Access by role is still enforced against the `People` sheet (active flag, role, department), and every write stays in `AuditLog` with the real user's e-mail.
 
+## 🏛️ Organisasi & Tugasan
+
+The dashboard now includes an operational coordination module: an interactive
+organisation chart, task delegation between positions, department task
+registers, a personal task workspace, an archive and in-app notifications.
+
+* Sidebar: **Ringkasan → Projek & Skop → Organisasi & Tugasan → Timeline →
+  Pencapaian → Kalendar → Tetapan**
+* Schema is additive (nine new sheets). Existing tactical sheets are untouched.
+* Migration is idempotent and admin-only: **Tetapan → Sediakan / kemas kini modul**.
+* Task statuses: `PLANNING`, `ONGOING`, `COMPLETED` — separate from the tactical
+  project status taxonomy.
+
+Full design, permission matrix, lifecycle, migration and rollback notes:
+[docs/organisation-tasks.md](docs/organisation-tasks.md).
+
 ## 🌐 Dashboard Features
 * **Role-Based Access Control (RBAC):** Separate views for General Staff (Read-only) and PPS Admins (Full Access).
 * **Tactical Timeline (Quarterly):** Visual tracking of targets vs. completed projects across Q1 to Q4.
