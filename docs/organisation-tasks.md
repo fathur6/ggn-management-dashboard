@@ -23,6 +23,7 @@ changing the tactical project model.
 | Calendar integration of task deadlines | **Not yet** (phase 5 remainder) |
 | Attachments (Drive) | Implemented — one sub-folder per task under the shared root folder |
 | Appointment administration (UI) | Implemented — Tetapan → Struktur organisasi dan lantikan |
+| Chart node administration (UI) | Implemented — Tetapan → Struktur carta |
 | Position CRUD (create, rename, deactivate, delete) | Implemented — Tetapan → Jawatan |
 | Email notifications | Implemented, opt-in via `NOTIFY_EMAIL=on` script property |
 | CSV export of task registers | Implemented |
@@ -144,6 +145,18 @@ Local harness with a `google.script.run` stub
 * Ringkasan operational summary renders alongside the tactical KPIs.
 
 Not yet exercised against production data.
+
+## Chart node administration
+
+`saveOrgNode` and `deleteOrgNode` (admin only, audited) manage the department
+chart itself: change a node's parent, order, active state, add a node, or
+remove one. The backend rejects cross-department parents, self-parenting,
+cycles, duplicate positions within a department, and moving a node that still
+has children to another department.
+
+Verified on 2026-12-13: added a Quality Assurance node under the HES Dean,
+confirmed the cycle guard rejected making the AKD Dean a child of its own
+Deputy Dean, then deleted the added node (node count returned to 10).
 
 ## Position administration
 
