@@ -1627,6 +1627,118 @@ function shareWithTaskAudience_(file, view) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Chart node administration (parent, order, add, remove)
+ * ------------------------------------------------------------------ */
+
+function nodeSheetRows_(ss) {
+  const sheet = ss.getSheetByName('OrgNodes');
+  return readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+}
+
+function assertNoNodeCycle_(nodes, nodeId, parentNodeId) {
+  let cursor = clean_(parentNodeId);
+  let guard = 0;
+  while (cursor && guard < 50) {
+    if (cursor === clean_(nodeId)) throw new Error('Hubungan ini akan membentuk kitaran (cycle) dalam carta.');
+    const parent = orgFind_(nodes, 'nodeId', cursor);
+    if (!parent) break;
+    cursor = clean_(parent.parentNodeId);
+    guard += 1;
+  }
+}
+
+function saveOrgNode(payload) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const departments = readOrgTable_(ss, 'Departments');
+    const positions = readOrgTable_(ss, 'Positions');
+    const nodes = readOrgTable_(ss, 'OrgNodes');
+    const department = orgFind_(departments, 'departmentId', required_(payload.departmentId, 'departmentId'));
+    if (!department) throw new Error('Jabatan tidak dijumpai.');
+    const position = orgFind_(positions, 'positionId', required_(payload.positionId, 'positionId'));
+    if (!position) throw new Error('Jawatan tidak dijumpai.');
+    const parentNodeId = clean_(payload.parentNodeId);
+    if (parentNodeId) {
+      const parent = orgFind_(nodes, 'nodeId', parentNodeId);
+      if (!parent) throw new Error('Nod induk tidak dijumpai.');
+      if (clean_(parent.departmentId) !== clean_(department.departmentId)) throw new Error('Nod induk mesti dalam jabatan yang sama.');
+    }
+    const order = payload.displayOrder === undefined || clean_(payload.displayOrder) === '' ? 1 : Number(payload.displayOrder);
+    if (isNaN(order)) throw new Error('Susunan mesti nombor.');
+    const isActive = payload.isActive === undefined ? true : boolean_(payload.isActive, 'isActive');
+
+    if (payload.nodeId) {
+      const rows = nodeSheetRows_(ss);
+      const target = rows.filter(function(entry) { return clean_(entry.record.nodeId) === clean_(payload.nodeId); })[0];
+      if (!target) throw new Error('Nod tidak dijumpai.');
+      assertNoNodeCycle_(nodes, payload.nodeId, parentNodeId);
+      const children = nodes.filter(function(node) { return clean_(node.parentNodeId) === clean_(payload.nodeId); });
+      if (children.length && clean_(target.record.departmentId) !== clean_(department.departmentId)) {
+        throw new Error('Nod yang mempunyai anak tidak boleh dipindah ke jabatan lain.');
+      }
+      const duplicate = nodes.filter(function(node) {
+        return clean_(node.nodeId) !== clean_(payload.nodeId) &&
+          clean_(node.departmentId) === clean_(department.departmentId) && clean_(node.positionId) === clean_(position.positionId);
+      })[0];
+      if (duplicate) throw new Error('Jawatan ini sudah ada dalam carta jabatan tersebut.');
+      const updated = Object.assign({}, target.record, {
+        departmentId: department.departmentId, positionId: position.positionId,
+        parentNodeId: parentNodeId, displayOrder: order, isActive: isActive, updatedAt: now_()
+      });
+      orgReplace_(ss, 'OrgNodes', target.row, updated);
+      writeAudit_(ss, 'OrgNode', updated.nodeId, 'UPDATED', '', '', context.identity, {
+        before: { parentNodeId: target.record.parentNodeId, displayOrder: target.record.displayOrder, isActive: target.record.isActive },
+        after: { parentNodeId: updated.parentNodeId, displayOrder: updated.displayOrder, isActive: updated.isActive }
+      });
+      return response_({ node: updated });
+    }
+
+    const duplicateNew = nodes.filter(function(node) {
+      return clean_(node.departmentId) === clean_(department.departmentId) && clean_(node.positionId) === clean_(position.positionId);
+    })[0];
+    if (duplicateNew) throw new Error('Jawatan ini sudah ada dalam carta jabatan tersebut.');
+    const record = {
+      nodeId: newId_('NODE'), departmentId: department.departmentId, positionId: position.positionId,
+      parentNodeId: parentNodeId, displayOrder: order, isActive: isActive, createdAt: now_(), updatedAt: now_()
+    };
+    orgAppend_(ss, 'OrgNodes', record);
+    writeAudit_(ss, 'OrgNode', record.nodeId, 'CREATED', '', 1, context.identity, {
+      departmentCode: department.departmentCode, positionCode: position.positionCode, parentNodeId: parentNodeId
+    });
+    return response_({ node: record });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteOrgNode(nodeId) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const rows = nodeSheetRows_(ss);
+    const target = rows.filter(function(entry) { return clean_(entry.record.nodeId) === clean_(nodeId); })[0];
+    if (!target) throw new Error('Nod tidak dijumpai.');
+    const children = readOrgTable_(ss, 'OrgNodes').filter(function(node) { return clean_(node.parentNodeId) === clean_(nodeId); });
+    if (children.length) throw new Error('Nod ini mempunyai ' + children.length + ' anak. Pindahkan anak terlebih dahulu.');
+    ss.getSheetByName('OrgNodes').deleteRow(target.row);
+    writeAudit_(ss, 'OrgNode', nodeId, 'DELETED', '', '', context.identity, { positionId: target.record.positionId, departmentId: target.record.departmentId });
+    return response_({ removed: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * Position administration (create / rename / deactivate / delete)
  * ------------------------------------------------------------------ */
 
