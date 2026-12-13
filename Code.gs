@@ -1626,6 +1626,106 @@ function shareWithTaskAudience_(file, view) {
   });
 }
 
+/* ------------------------------------------------------------------ *
+ * Position administration (create / rename / deactivate / delete)
+ * ------------------------------------------------------------------ */
+
+function assertOrgAdmin_(context) {
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh mengurus jawatan.');
+}
+
+function positionSheetRows_(ss) {
+  const sheet = ss.getSheetByName('Positions');
+  return readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+}
+
+function createPosition(payload) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const code = clean_(payload.positionCode).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+    if (!code) throw new Error('Kod jawatan diperlukan (huruf, nombor, garis bawah).');
+    if (orgFind_(readOrgTable_(ss, 'Positions'), 'positionCode', code)) throw new Error('Kod jawatan "' + code + '" sudah wujud.');
+    const now = now_();
+    const record = {
+      positionId: newId_('POSITION'), positionCode: code,
+      titleMY: required_(payload.titleMY, 'titleMY'), titleEN: clean_(payload.titleEN),
+      description: clean_(payload.description), isActive: true, createdAt: now, updatedAt: now
+    };
+    orgAppend_(ss, 'Positions', record);
+    writeAudit_(ss, 'Position', record.positionId, 'CREATED', '', 1, context.identity, { code: code, titleMY: record.titleMY });
+    return response_({ position: record });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updatePosition(payload) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const rows = positionSheetRows_(ss);
+    const target = rows.filter(function(entry) { return clean_(entry.record.positionId) === clean_(payload.positionId); })[0];
+    if (!target) throw new Error('Jawatan tidak dijumpai.');
+    const nextActive = payload.isActive === undefined ? isActiveRow_(target.record) : boolean_(payload.isActive, 'isActive');
+    if (!nextActive && isActiveRow_(target.record)) {
+      const appointments = readOrgTable_(ss, 'Appointments').filter(function(appointment) {
+        return clean_(appointment.positionId) === clean_(target.record.positionId) && isActiveRow_(appointment);
+      });
+      if (appointments.length) throw new Error('Tidak boleh nyahaktif: masih ada ' + appointments.length + ' lantikan aktif bagi jawatan ini.');
+    }
+    const updated = Object.assign({}, target.record, {
+      titleMY: payload.titleMY === undefined ? target.record.titleMY : required_(payload.titleMY, 'titleMY'),
+      titleEN: payload.titleEN === undefined ? target.record.titleEN : clean_(payload.titleEN),
+      description: payload.description === undefined ? target.record.description : clean_(payload.description),
+      isActive: nextActive, updatedAt: now_()
+    });
+    orgReplace_(ss, 'Positions', target.row, updated);
+    writeAudit_(ss, 'Position', updated.positionId, 'UPDATED', '', '', context.identity, {
+      before: { titleMY: target.record.titleMY, titleEN: target.record.titleEN, isActive: target.record.isActive },
+      after: { titleMY: updated.titleMY, titleEN: updated.titleEN, isActive: updated.isActive }
+    });
+    return response_({ position: updated });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Deletes a position only when nothing references it (no nodes, no appointments). */
+function deletePosition(positionId) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const rows = positionSheetRows_(ss);
+    const target = rows.filter(function(entry) { return clean_(entry.record.positionId) === clean_(positionId); })[0];
+    if (!target) throw new Error('Jawatan tidak dijumpai.');
+    const nodeCount = readOrgTable_(ss, 'OrgNodes').filter(function(node) { return clean_(node.positionId) === clean_(positionId); }).length;
+    const appointmentCount = readOrgTable_(ss, 'Appointments').filter(function(appointment) { return clean_(appointment.positionId) === clean_(positionId); }).length;
+    if (nodeCount || appointmentCount) {
+      throw new Error('Jawatan masih digunakan (' + nodeCount + ' nod carta, ' + appointmentCount + ' lantikan). Nyahaktifkan sahaja.');
+    }
+    ss.getSheetByName('Positions').deleteRow(target.row);
+    writeAudit_(ss, 'Position', positionId, 'DELETED', '', '', context.identity, { code: target.record.positionCode, titleMY: target.record.titleMY });
+    return response_({ removed: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** Health check for the attachment folder; admin only, read-only. */
 function checkAttachmentStorage() {
   const context = orgIdentity_();

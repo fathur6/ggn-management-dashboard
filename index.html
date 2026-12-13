@@ -1578,6 +1578,95 @@
 
 
 
+
+      function PositionAdmin() {
+        const [org, setOrg] = useState(null);
+        const [editing, setEditing] = useState(null);
+        const [busy, setBusy] = useState(false);
+        const [error, setError] = useState("");
+        const [message, setMessage] = useState("");
+
+        const load = async function () {
+          try { setOrg(await callServer("getOrganisationBootstrap")); }
+          catch (err) { setError(friendlyError(err.message)); }
+        };
+        useEffect(function () { load(); }, []);
+
+        const save = async function (form) {
+          setBusy(true); setError(""); setMessage("");
+          try {
+            if (form.positionId) await callServer("updatePosition", form);
+            else await callServer("createPosition", form);
+            setMessage(form.positionId ? "Jawatan dikemas kini." : "Jawatan dicipta.");
+            setEditing(null);
+            await load();
+            window.dispatchEvent(new Event("org:refresh"));
+          } catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(false); }
+        };
+
+        const remove = async function (position) {
+          if (!window.confirm("Padam jawatan " + position.titleMY + "? Tindakan ini hanya berjaya jika tiada nod atau lantikan.")) return;
+          setBusy(true); setError(""); setMessage("");
+          try { await callServer("deletePosition", position.positionId); setMessage("Jawatan dipadam."); await load(); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(false); }
+        };
+
+        if (!org) return null;
+        return (
+          <div className="mb-3 rounded-xl border border-slate-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold">Jawatan</p>
+                <p className="text-[11px] text-slate-500">Cipta jawatan baharu, sunting gelaran, atau nyahaktifkan.</p>
+              </div>
+              <button onClick={function () { setEditing({ positionCode: "", titleMY: "", titleEN: "", description: "" }); }} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white">+ Jawatan</button>
+            </div>
+            {message && <p className="mt-2 rounded bg-emerald-50 p-2 text-[11px] text-emerald-800">{message}</p>}
+            {error && <p className="mt-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
+            <ul className="mt-2 space-y-1.5">
+              {org.positions.map(function (position) {
+                const active = position.isActive !== false;
+                return (
+                  <li key={position.positionId} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-bold">{position.titleMY} <span className="font-mono font-normal text-slate-400">{position.positionCode}</span></span>
+                    <span className={"rounded px-1.5 py-0.5 text-[9px] font-bold " + (active ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-600")}>{active ? "AKTIF" : "TIDAK AKTIF"}</span>
+                    <button onClick={function () { setEditing(Object.assign({}, position)); }} className="text-[10px] font-bold text-cobalt underline">Sunting</button>
+                    <button disabled={busy} onClick={function () { save({ positionId: position.positionId, titleMY: position.titleMY, titleEN: position.titleEN, description: position.description, isActive: !active }); }} className="text-[10px] font-bold text-slate-600 underline">{active ? "Nyahaktif" : "Aktifkan"}</button>
+                    <button disabled={busy} onClick={function () { remove(position); }} className="text-[10px] font-bold text-rose-600 underline">Padam</button>
+                  </li>
+                );
+              })}
+            </ul>
+            {editing && (
+              <Modal title={editing.positionId ? "Sunting jawatan" : "Jawatan baharu"} eyebrow="Struktur organisasi" onClose={function () { setEditing(null); }}>
+                <form onSubmit={function (event) { event.preventDefault(); save(editing); }} className="space-y-3">
+                  {!editing.positionId && (
+                    <Field label="Kod jawatan" required>
+                      <input value={editing.positionCode} onChange={function (e) { setEditing(Object.assign({}, editing, { positionCode: e.target.value })); }} className="field" placeholder="COORD_RESEARCH" required />
+                    </Field>
+                  )}
+                  <Field label="Gelaran (BM)" required>
+                    <input value={editing.titleMY} onChange={function (e) { setEditing(Object.assign({}, editing, { titleMY: e.target.value })); }} className="field" required />
+                  </Field>
+                  <Field label="Gelaran (EN)">
+                    <input value={editing.titleEN} onChange={function (e) { setEditing(Object.assign({}, editing, { titleEN: e.target.value })); }} className="field" />
+                  </Field>
+                  <Field label="Keterangan">
+                    <textarea rows="2" value={editing.description || ""} onChange={function (e) { setEditing(Object.assign({}, editing, { description: e.target.value })); }} className="field" />
+                  </Field>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                    <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : "Simpan"}</button>
+                  </div>
+                </form>
+              </Modal>
+            )}
+          </div>
+        );
+      }
+
       function OrgAdminPanel() {
         const [org, setOrg] = useState(null);
         const [error, setError] = useState("");
@@ -1614,6 +1703,7 @@
             <p className="mb-2 text-[11px] text-slate-500">Tukar pegawai bagi setiap jawatan. Lantikan lama dinyahaktifkan, bukan dipadam.</p>
             {message && <p className="mb-2 rounded bg-emerald-50 p-2 text-[11px] text-emerald-800">{message}</p>}
             {error && <p className="mb-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
+            <PositionAdmin />
             <div className="max-h-72 space-y-3 overflow-y-auto scroll-thin">
               {org.departments.map(function (department) {
                 const nodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
