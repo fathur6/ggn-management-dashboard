@@ -604,6 +604,8 @@ function updateLegacyProject(project) {
 function legacyColumnMap_(header) {
   const map = {};
   const wanted = {
+    startDate: ['tarikh mula', 'start date'],
+    timestamp: ['timestamp', 'tarikh kemaskini', 'updated date'],
     progress: ['kemajuan', 'progress', 'peratus kemajuan'],
     baselineDate: ['tarikh asal', 'original date', 'baseline finish'],
     actualDate: ['tarikh sebenar', 'actual date', 'actual finish'],
@@ -1624,6 +1626,122 @@ function shareWithTaskAudience_(file, view) {
       // Google may refuse external or unknown accounts; the upload still succeeds.
     }
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * Tactical project options (legacy sheet) and project creation
+ * ------------------------------------------------------------------ */
+
+/**
+ * Removes a tactical project row that was created by mistake: only when it has
+ * 0% progress, no actual finish date and no linked operational tasks.
+ */
+function deleteLegacyProject(sourceId) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memadam projek taktikal.');
+  const ss = context.ss;
+  const sheet = ss.getSheetByName('Status Projek PPS');
+  if (!sheet) throw new Error('Sheet "Status Projek PPS" tidak dijumpai.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const records = readLegacyProjects_(ss);
+    const record = orgFind_(records, 'sourceId', required_(sourceId, 'sourceId'));
+    if (!record) throw new Error('Projek tidak dijumpai.');
+    const progress = Number(String(record.progress).replace('%', '')) || 0;
+    if (progress > 0 || clean_(record.actualDate)) throw new Error('Hanya projek 0% yang belum bermula boleh dipadam.');
+    const linked = readOrgTable_(ss, 'OpTasks').some(function(task) { return clean_(task.relatedProjectId) === clean_(sourceId); });
+    if (linked) throw new Error('Projek ini mempunyai tugasan berkaitan. Tanggalkan pautan terlebih dahulu.');
+    const values = sheet.getDataRange().getValues();
+    const rowNumbers = [];
+    for (let index = 1; index < values.length; index += 1) {
+      if (values[index].some(function(value) { return value !== ''; })) rowNumbers.push(index + 1);
+    }
+    const position = records.map(function(item) { return item.sourceId; }).indexOf(sourceId);
+    const rowNumber = rowNumbers[position];
+    if (!rowNumber) throw new Error('Baris projek tidak dapat ditentukan.');
+    sheet.deleteRow(rowNumber);
+    writeAudit_(ss, 'LegacyProject', sourceId, 'DELETED', '', '', context.identity, { title: record.title, department: record.department });
+    return response_({ removed: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getProjectOptions() {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  const rows = readLegacyProjects_(ss).map(function(project) {
+    return {
+      id: project.sourceId,
+      title: project.title,
+      department: project.department,
+      progress: Number(String(project.progress).replace('%', '')) || 0,
+      baselineDate: sheetDateIso_(project.baselineDate),
+      priority: project.priority || ''
+    };
+  });
+  const open = rows.filter(function(project) { return project.progress < 100 && project.title; });
+  open.sort(function(a, b) { return String(a.title).localeCompare(String(b.title)); });
+  return response_({ projects: jsonSafe_(open) });
+}
+
+/**
+ * Appends a new tactical project to the legacy planning sheet so it appears in
+ * the main dashboard list (it is the same source the dashboard reads).
+ */
+function createLegacyProject(payload) {
+  const context = orgIdentity_();
+  payload = payload || {};
+  const ss = context.ss;
+  const sheet = ss.getSheetByName('Status Projek PPS');
+  if (!sheet) throw new Error('Sheet "Status Projek PPS" tidak dijumpai.');
+  const title = required_(payload.title, 'title');
+  const department = required_(payload.department, 'department');
+  const allowed = ['Pentadbiran', 'Akademik', 'Hal Ehwal Siswazah'];
+  if (allowed.indexOf(department) === -1) throw new Error('Jabatan tidak sah.');
+  if (context.role !== 'PPS_ADMIN' && !(context.role === 'DEPARTMENT_LEAD' && clean_(context.department) === department)) {
+    throw new Error('Hanya PPS Admin atau Ketua Jabatan jabatan tersebut boleh mencipta projek.');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const headerRow = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const columns = legacyColumnMap_(headerRow);
+    const values = [];
+    for (let index = 0; index < sheet.getLastColumn(); index += 1) values.push('');
+    const set = function(key, value) { if (columns[key]) values[columns[key] - 1] = value; };
+    const now = new Date();
+    set('timestamp', now);
+    set('startDate', payload.startDate ? legacyDateValue_(payload.startDate, 'Tarikh mula') : now);
+    set('progress', 0);
+    set('baselineDate', payload.baselineDate ? legacyDateValue_(payload.baselineDate, 'Tarikh asal') : '');
+    set('priority', clean_(payload.priority) || 'Sederhana');
+    set('notes', clean_(payload.note));
+    // Title and department keep their original columns via the sheet's own headers.
+    const titleIndex = headerRow.map(function(cell) { return normalizeLegacyHeader_(cell); })
+      .map(function(header, index) { return (header === 'projek' || header === 'tajukprojek' || header === 'namaproyek') ? index : -1; })
+      .filter(function(index) { return index !== -1; })[0];
+    const departmentIndex = headerRow.map(function(cell) { return normalizeLegacyHeader_(cell); })
+      .map(function(header, index) { return (header === 'jabatan' || header === 'department' || header === 'unit') ? index : -1; })
+      .filter(function(index) { return index !== -1; })[0];
+    if (titleIndex !== undefined) values[titleIndex] = title;
+    if (departmentIndex !== undefined) values[departmentIndex] = department;
+
+    sheet.appendRow(values);
+    const row = sheet.getLastRow();
+    const sourceId = 'STATUS-PROJEK-PPS-' + row;
+    writeAudit_(ss, 'LegacyProject', sourceId, 'CREATED', '', 1, context.identity, {
+      title: title, department: department, baselineDate: clean_(payload.baselineDate), priority: clean_(payload.priority)
+    });
+    const created = readLegacyProjects_(ss).filter(function(project) { return project.sourceId === sourceId; })[0] || null;
+    return response_({ project: jsonSafe_({
+      id: sourceId, title: title, department: department, progress: 0,
+      baselineDate: sheetDateIso_(payload.baselineDate), priority: clean_(payload.priority) || 'Sederhana'
+    }), raw: created ? true : false });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ------------------------------------------------------------------ *

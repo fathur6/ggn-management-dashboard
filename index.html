@@ -2470,6 +2470,7 @@
         const [taskDetail, setTaskDetail] = useState(null);
         const [taskForm, setTaskForm] = useState(null);
         const [mineFilter, setMineFilter] = useState("received");
+        const [projects, setProjects] = useState([]);
 
         const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(data.user.role);
 
@@ -2481,6 +2482,8 @@
             const list = await callServer("getOperationalTasks", { includeCompleted: true, departmentId: "ALL" });
             setOrg(bootstrap);
             setTasks(list.tasks || []);
+            try { const options = await callServer("getProjectOptions"); setProjects(options.projects || []); }
+            catch (error) { setProjects([]); }
           } catch (err) {
             setError(friendlyError(err.message));
           } finally {
@@ -2682,15 +2685,18 @@
             {taskForm && (
               <OrgTaskForm
                 org={org}
+                projects={projects}
                 prefill={taskForm}
                 onClose={function () { setTaskForm(null); }}
                 onCreated={async function () { setTaskForm(null); await refresh(); }}
+                onProjectCreated={function (project) { setProjects(function (current) { return [project].concat(current); }); }}
               />
             )}
 
             {taskDetail && (
               <OrgTaskDrawer
                 detail={taskDetail}
+                projects={projects}
                 role={data.user.role}
                 onClose={function () { setTaskDetail(null); }}
                 onRefresh={async function () { await refresh(); const fresh = await callServer("getOperationalTaskDetail", taskDetail.task.taskId); setTaskDetail(fresh); }}
@@ -2908,7 +2914,7 @@
         );
       }
 
-      function OrgTaskForm({ org, prefill, onClose, onCreated }) {
+      function OrgTaskForm({ org, projects, prefill, onClose, onCreated, onProjectCreated }) {
         const myAppointments = org.me.appointments || [];
         const [form, setForm] = useState({
           issuerAppointmentId: myAppointments.length === 1 ? myAppointments[0].appointmentId : "",
@@ -2922,6 +2928,9 @@
         });
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState("");
+        const [projectOptions, setProjectOptions] = useState(projects || []);
+        const [newProject, setNewProject] = useState(null);
+        const [creatingProject, setCreatingProject] = useState(false);
         const requestKey = useRef("REQ-" + Date.now() + "-" + Math.random().toString(36).slice(2));
         const set = function (name, value) { setForm(function (current) { const next = Object.assign({}, current); next[name] = value; return next; }); };
         const departmentsById = {};
@@ -2981,7 +2990,60 @@
                 <Field label="Tarikh akhir" required><input type="date" value={form.dueDate} onChange={function (e) { set("dueDate", e.target.value); }} className="field" required /></Field>
                 <Field label="Masa (pilihan)"><input type="time" value={form.dueTime} onChange={function (e) { set("dueTime", e.target.value); }} className="field" /></Field>
               </div>
-              <Field label="Projek taktikal berkaitan (pilihan)"><input value={form.relatedProjectId} onChange={function (e) { set("relatedProjectId", e.target.value); }} className="field" placeholder="ID inisiatif / projek" /></Field>
+              <Field label="Projek taktikal berkaitan (pilihan)">
+                <select
+                  value={form.relatedProjectId}
+                  onChange={function (e) {
+                    if (e.target.value === "__new") { setNewProject({ title: "", department: form.department || DEPARTMENTS[0], startDate: "", baselineDate: "", priority: "Sederhana", note: "" }); return; }
+                    setNewProject(null);
+                    set("relatedProjectId", e.target.value);
+                  }}
+                  className="field"
+                >
+                  <option value="">— tiada kaitan —</option>
+                  {projectOptions.map(function (project) {
+                    return <option key={project.id} value={project.id}>{project.title} · {project.department} · {project.progress}%</option>;
+                  })}
+                  <option value="__new">+ Cipta projek taktikal baharu…</option>
+                </select>
+              </Field>
+              {newProject && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Projek taktikal baharu</p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <Field label="Tajuk projek" required><input value={newProject.title} onChange={function (e) { setNewProject(Object.assign({}, newProject, { title: e.target.value })); }} className="field" /></Field>
+                    <Field label="Jabatan" required>
+                      <select value={newProject.department} onChange={function (e) { setNewProject(Object.assign({}, newProject, { department: e.target.value })); }} className="field">
+                        {DEPARTMENTS.map(function (name) { return <option key={name}>{name}</option>; })}
+                      </select>
+                    </Field>
+                    <Field label="Tarikh mula"><input type="date" value={newProject.startDate} onChange={function (e) { setNewProject(Object.assign({}, newProject, { startDate: e.target.value })); }} className="field" /></Field>
+                    <Field label="Tarikh asal siap"><input type="date" value={newProject.baselineDate} onChange={function (e) { setNewProject(Object.assign({}, newProject, { baselineDate: e.target.value })); }} className="field" /></Field>
+                  </div>
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={creatingProject || !newProject.title.trim()}
+                      onClick={async function () {
+                        setCreatingProject(true); setError("");
+                        try {
+                          const result = await callServer("createLegacyProject", newProject);
+                          const project = result.project;
+                          setProjectOptions(function (current) { return [project].concat(current); });
+                          if (onProjectCreated) onProjectCreated(project);
+                          set("relatedProjectId", project.id);
+                          setNewProject(null);
+                        } catch (err) { setError(friendlyError(err.message)); }
+                        finally { setCreatingProject(false); }
+                      }}
+                      className="rounded-lg bg-ink px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+                    >
+                      {creatingProject ? "Mencipta..." : "Cipta & pilih projek"}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-500">Projek akan muncul dalam Ringkasan dan Projek &amp; Skop selepas dicipta.</p>
+                </div>
+              )}
               {error && <p className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
               <p className="text-[11px] text-slate-500">Arahan akan kelihatan serta-merta kepada penerima selepas berjaya disimpan.</p>
               <div className="flex justify-end gap-2">
@@ -2993,7 +3055,7 @@
         );
       }
 
-      function OrgTaskDrawer({ detail, role, onClose, onRefresh }) {
+      function OrgTaskDrawer({ detail, projects, role, onClose, onRefresh }) {
         const task = detail.task;
         const [progress, setProgress] = useState(task.progress);
         const [note, setNote] = useState("");
@@ -3074,6 +3136,7 @@
               <Detail label="Tarikh akhir" value={(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")} />
               <Detail label="Kemajuan" value={task.progress + "%"} />
               <Detail label="Akaun diakui" value={task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"} />
+              <Detail label="Projek taktikal" value={(projects || []).filter(function (p) { return p.id === task.relatedProjectId; }).map(function (p) { return p.title; })[0] || task.relatedProjectId || "—"} />
             </dl>
 
             {canUpdate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
