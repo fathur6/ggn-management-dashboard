@@ -146,6 +146,30 @@ Local harness with a `google.script.run` stub
 
 Not yet exercised against production data.
 
+## Appointment effective dates
+
+`updateAppointment` records effective-from / effective-to and the appointment
+type (permanent, acting, temporary). Expired appointments stay in the sheet so
+history is preserved; the chart simply shows the active one. Settings exposes a
+**Tarikh** action on every occupied slot (validated: start must not be after
+end).
+
+## Daily digest
+
+`sendTaskDigest()` builds one e-mail per officer with their open workload
+(active, overdue, due soon, first 12 tasks) and `installTaskDigestTrigger()`
+creates a single 08:00 Asia/Kuala_Lumpur trigger. Both require the
+`NOTIFY_EMAIL=on` script property; without it the digest is skipped with an
+explicit reason instead of failing.
+
+## Purging test records
+
+`purgeCancelledTask(taskId)` permanently deletes a **cancelled** task plus its
+assignments, comments, progress history, notifications and Drive folder.
+Restricted to PPS Admin and refused for any task that is not cancelled, so live
+work cannot be lost. Used once to remove the attachment test task on
+2026-12-13.
+
 ## Chart node administration
 
 `saveOrgNode` and `deleteOrgNode` (admin only, audited) manage the department
