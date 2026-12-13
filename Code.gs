@@ -1627,6 +1627,200 @@ function shareWithTaskAudience_(file, view) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Appointment history and bulk task import
+ * ------------------------------------------------------------------ */
+
+function getPositionHistory(payload) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const positionId = required_(payload.positionId, 'positionId');
+  const departmentId = required_(payload.departmentId, 'departmentId');
+  const people = readOrgTable_(ss, 'People');
+  const byEmail = {};
+  people.forEach(function(person) { byEmail[clean_(person.email).toLowerCase()] = person; });
+  const history = readOrgTable_(ss, 'Appointments')
+    .filter(function(appointment) {
+      return clean_(appointment.positionId) === clean_(positionId) && clean_(appointment.departmentId) === clean_(departmentId);
+    })
+    .map(function(appointment) {
+      const person = byEmail[clean_(appointment.userId).toLowerCase()];
+      return {
+        appointmentId: appointment.appointmentId,
+        email: clean_(appointment.userId).toLowerCase(),
+        displayName: person ? (person.displayName || person.email) : clean_(appointment.userId),
+        appointmentType: appointment.appointmentType || 'PERMANENT',
+        effectiveFrom: sheetDateIso_(appointment.effectiveFrom),
+        effectiveTo: sheetDateIso_(appointment.effectiveTo),
+        isActive: isActiveRow_(appointment),
+        createdAt: appointment.createdAt
+      };
+    })
+    .sort(function(a, b) { return new Date(b.createdAt || 0) - new Date(a.createdAt || 0); });
+  return response_({ history: jsonSafe_(history) });
+}
+
+function parseCsvLine_(line) {
+  const cells = [];
+  let value = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line.charAt(index);
+    if (quoted) {
+      if (char === '"' && line.charAt(index + 1) === '"') { value += '"'; index += 1; }
+      else if (char === '"') quoted = false;
+      else value += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') { cells.push(value); value = ''; }
+    else value += char;
+  }
+  cells.push(value);
+  return cells.map(function(cell) { return cell.trim(); });
+}
+
+function parseCsv_(text) {
+  const rows = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(function(line) { return line.trim() !== ''; });
+  if (!rows.length) return [];
+  const headers = parseCsvLine_(rows[0]).map(function(header) { return normalizeLegacyHeader_(header); });
+  return rows.slice(1).map(function(line) {
+    const cells = parseCsvLine_(line);
+    const record = {};
+    headers.forEach(function(header, index) { record[header] = cells[index] === undefined ? '' : cells[index]; });
+    return record;
+  });
+}
+
+/**
+ * Bulk import of operational tasks from CSV.
+ * Columns (order free): title, description, recipientEmail, departmentCode,
+ * positionCode, priority, dueDate, dueTime, relatedProjectId.
+ * dryRun validates without writing.
+ */
+function importOperationalTasks(payload) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN' && context.role !== 'DEPARTMENT_LEAD') {
+    throw new Error('Hanya PPS Admin atau Ketua Jabatan boleh mengimport tugasan.');
+  }
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const rows = parseCsv_(payload.csv);
+  if (!rows.length) throw new Error('Fail CSV kosong atau tiada baris data.');
+  const dryRun = payload.dryRun === true;
+  const appointments = readOrgTable_(ss, 'Appointments').filter(isActiveRow_);
+  const positions = readOrgTable_(ss, 'Positions');
+  const departments = readOrgTable_(ss, 'Departments');
+  const people = readOrgTable_(ss, 'People');
+  const peopleByEmail = {};
+  people.forEach(function(person) { peopleByEmail[clean_(person.email).toLowerCase()] = person; });
+  const myAppointment = appointments.filter(function(appointment) {
+    return clean_(appointment.appointmentId) === clean_(payload.issuerAppointmentId);
+  })[0];
+  if (!myAppointment) throw new Error('Pilih jawatan anda sebagai pemberi arahan.');
+  if (clean_(myAppointment.userId).toLowerCase() !== context.identity.email && context.role !== 'PPS_ADMIN') {
+    throw new Error('Anda hanya boleh mengimport di bawah appointment anda sendiri.');
+  }
+  const issuerPosition = positions.filter(function(position) { return clean_(position.positionId) === clean_(myAppointment.positionId); })[0];
+  const issuerDepartment = departments.filter(function(department) { return clean_(department.departmentId) === clean_(myAppointment.departmentId); })[0];
+
+  const results = { created: 0, skipped: 0, errors: [], preview: [] };
+  const folderTasks = [];
+  const lock = dryRun ? null : LockService.getScriptLock();
+  if (lock) lock.waitLock(30000);
+  try {
+    rows.forEach(function(row, index) {
+      const lineNumber = index + 2;
+      try {
+        const title = clean_(row.title);
+        const description = clean_(row.description) || title;
+        const email = clean_(row.recipientemail).toLowerCase();
+        const departmentCode = clean_(row.departmentcode).toUpperCase();
+        const positionCode = clean_(row.positioncode).toUpperCase();
+        const dueDate = clean_(row.duedate);
+        const dueTime = clean_(row.duetime);
+        if (!title) throw new Error('title kosong');
+        if (!email) throw new Error('recipientEmail kosong');
+        if (!dueDate) throw new Error('dueDate kosong');
+        isoDate_(dueDate, 'dueDate');
+        if (dueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) throw new Error('dueTime mesti HH:mm');
+
+        const candidateAppointments = appointments.filter(function(appointment) {
+          if (clean_(appointment.userId).toLowerCase() !== email) return false;
+          if (departmentCode) {
+            const department = departments.filter(function(item) { return clean_(item.departmentId) === clean_(appointment.departmentId); })[0];
+            if (!department || clean_(department.departmentCode).toUpperCase() !== departmentCode) return false;
+          }
+          if (positionCode) {
+            const position = positions.filter(function(item) { return clean_(item.positionId) === clean_(appointment.positionId); })[0];
+            if (!position || clean_(position.positionCode).toUpperCase() !== positionCode) return false;
+          }
+          return true;
+        });
+        if (!candidateAppointments.length) throw new Error('tiada lantikan aktif untuk ' + email);
+        if (candidateAppointments.length > 1) throw new Error('lebih satu lantikan untuk ' + email + ' — nyatakan departmentCode');
+        const recipientAppointment = candidateAppointments[0];
+        const recipientPosition = positions.filter(function(position) { return clean_(position.positionId) === clean_(recipientAppointment.positionId); })[0];
+        const recipientPerson = peopleByEmail[email];
+        const priority = clean_(row.priority).toUpperCase() || 'NORMAL';
+        if (ORG_PRIORITIES_.indexOf(priority) === -1) throw new Error('priority tidak sah');
+        const requestKey = 'CSV:' + normalizeLegacyHeader_(title) + ':' + email + ':' + dueDate;
+        const existing = orgFind_(readOrgTable_(ss, 'OpTasks'), 'requestKey', requestKey);
+        if (existing) { results.skipped += 1; results.preview.push({ line: lineNumber, title: title, status: 'skip', message: 'sudah wujud' }); return; }
+
+        if (dryRun) {
+          results.preview.push({ line: lineNumber, title: title, status: 'ok', message: email + ' · ' + dueDate });
+          return;
+        }
+        const now = now_();
+        const taskId = newId_('OPTASK');
+        const task = {
+          taskId: taskId, taskCode: 'T-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyMMdd') + '-' + String(readOrgTable_(ss, 'OpTasks').length + 1).padStart(3, '0'),
+          title: title, description: description,
+          issuerUserId: context.identity.email, issuerAppointmentId: myAppointment.appointmentId,
+          issuerDepartmentId: myAppointment.departmentId,
+          issuerNameSnapshot: context.person.displayName || context.identity.email,
+          issuerPositionSnapshot: issuerPosition ? issuerPosition.titleMY : '',
+          ownerDepartmentId: recipientAppointment.departmentId,
+          relatedProjectId: clean_(row.relatedprojectid), parentTaskId: '',
+          priority: priority, issuedAt: now, dueDate: dueDate, dueTime: dueTime,
+          status: 'PLANNING', progress: 0, recordState: 'PUBLISHED',
+          completedAt: '', completedBy: '', createdAt: now, updatedAt: now, updatedBy: context.identity.email,
+          version: 1, requestKey: requestKey, cancelReason: '', reopenReason: ''
+        };
+        orgAppend_(ss, 'OpTasks', task);
+        orgAppend_(ss, 'OpTaskAssignments', {
+          assignmentId: newId_('ASSIGNMENT'), taskId: taskId, recipientUserId: email,
+          recipientAppointmentId: recipientAppointment.appointmentId, recipientDepartmentId: recipientAppointment.departmentId,
+          recipientNameSnapshot: recipientPerson ? (recipientPerson.displayName || email) : email,
+          recipientPositionSnapshot: recipientPosition ? recipientPosition.titleMY : '',
+          assignmentRole: 'ACCOUNTABLE', assignmentState: 'ASSIGNED', status: 'PLANNING', progress: 0,
+          assignedAt: now, acknowledgedAt: '', completedAt: '', updatedAt: now, version: 1
+        });
+        notifyUser_(ss, email, taskId, 'TASK_ASSIGNED', 'Tugasan baharu: ' + title, 'Diimport oleh ' + (context.person.displayName || context.identity.email) + '.');
+        results.created += 1;
+        results.preview.push({ line: lineNumber, title: title, status: 'created', message: email + ' · ' + dueDate });
+        folderTasks.push(taskId);
+      } catch (error) {
+        results.errors.push({ line: lineNumber, message: String(error && error.message || error) });
+      }
+    });
+    if (!dryRun) {
+      writeAudit_(ss, 'OperationalTask', 'CSV-IMPORT', 'IMPORTED', '', '', context.identity, {
+        created: results.created, skipped: results.skipped, errors: results.errors.length,
+        issuerDepartment: issuerDepartment ? issuerDepartment.departmentCode : ''
+      });
+    }
+    results.preview = results.preview.slice(0, 30);
+    results.errors = results.errors.slice(0, 30);
+    return response_(jsonSafe_(results));
+  } finally {
+    if (lock) lock.releaseLock();
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * Appointment maintenance, test-record purge and daily digest
  * ------------------------------------------------------------------ */
 

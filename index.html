@@ -1410,6 +1410,7 @@
               <Card title="Tindakan pentadbir">
                 <OrgMigrationPanel />
                 <OrgDigestPanel />
+                <OrgImportPanel />
                 <OrgAdminPanel />
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -1581,6 +1582,111 @@
 
 
 
+
+
+      function OrgImportPanel() {
+        const [org, setOrg] = useState(null);
+        const [csv, setCsv] = useState("");
+        const [fileName, setFileName] = useState("");
+        const [issuerAppointmentId, setIssuerAppointmentId] = useState("");
+        const [busy, setBusy] = useState("");
+        const [result, setResult] = useState(null);
+        const [error, setError] = useState("");
+
+        useEffect(function () {
+          callServer("getOrganisationBootstrap").then(function (boot) {
+            setOrg(boot);
+            const mine = (boot.me.appointments || [])[0];
+            if (mine) setIssuerAppointmentId(mine.appointmentId);
+          }).catch(function () { /* module not ready */ });
+        }, []);
+
+        const template = function () {
+          const lines = [
+            "title,description,recipientEmail,departmentCode,positionCode,priority,dueDate,dueTime,relatedProjectId",
+            '"Sediakan laporan bulanan","Ringkasan kemajuan unit","fairuznasir@unisza.edu.my","AKD","COORD_ACADEMIC_PROGRAMME","NORMAL","2026-12-31","17:00",""',
+          ];
+          const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = "templat-import-tugasan.csv";
+          link.click();
+          URL.revokeObjectURL(link.href);
+        };
+
+        const run = async function (dryRun) {
+          if (!csv.trim()) { setError("Sila pilih fail CSV."); return; }
+          if (!issuerAppointmentId) { setError("Pilih jawatan pemberi arahan."); return; }
+          setBusy(dryRun ? "preview" : "import"); setError(""); setResult(null);
+          try {
+            const response = await callServer("importOperationalTasks", { csv: csv, dryRun: dryRun, issuerAppointmentId: issuerAppointmentId });
+            setResult(response);
+            if (!dryRun) window.dispatchEvent(new Event("org:refresh"));
+          } catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(""); }
+        };
+
+        if (!org) return null;
+        return (
+          <div className="mb-3 rounded-xl border border-slate-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold">Import tugasan (CSV)</p>
+                <p className="text-[11px] text-slate-500">Imbas dahulu sebelum simpan. Baris bertindih (tajuk + penerima + tarikh sama) akan dilangkau.</p>
+              </div>
+              <button onClick={template} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700">Muat templat</button>
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <label className="block text-[11px] font-bold text-slate-600">
+                Fail CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={function (event) {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    setFileName(file.name);
+                    const reader = new FileReader();
+                    reader.onload = function () { setCsv(String(reader.result || "")); };
+                    reader.readAsText(file);
+                  }}
+                  className="mt-1 block w-full text-[11px]"
+                />
+              </label>
+              <label className="block text-[11px] font-bold text-slate-600">
+                Jawatan pemberi arahan
+                <select value={issuerAppointmentId} onChange={function (e) { setIssuerAppointmentId(e.target.value); }} className="field mt-1 text-[11px]">
+                  {(org.me.appointments || []).map(function (appointment) {
+                    const position = org.positions.filter(function (p) { return p.positionId === appointment.positionId; })[0] || {};
+                    return <option key={appointment.appointmentId} value={appointment.appointmentId}>{position.titleMY || appointment.positionId}</option>;
+                  })}
+                </select>
+              </label>
+            </div>
+            {fileName && <p className="mt-1 text-[10px] text-slate-500">Fail: {fileName} · {csv.length} aksara</p>}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button disabled={!!busy} onClick={function () { run(true); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "preview" ? "Menyemak..." : "Imbas (dry run)"}</button>
+              <button disabled={!!busy} onClick={function () { run(false); }} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{busy === "import" ? "Mengimport..." : "Import sekarang"}</button>
+            </div>
+            {error && <p className="mt-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
+            {result && (
+              <div className="mt-2 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700">
+                <p className="font-bold">Dicipta: {result.created} · Dilangkau: {result.skipped} · Ralat: {result.errors.length}</p>
+                {result.errors.length > 0 && (
+                  <ul className="mt-1 list-disc pl-4 text-rose-700">
+                    {result.errors.slice(0, 6).map(function (item, index) { return <li key={index}>Baris {item.line}: {item.message}</li>; })}
+                  </ul>
+                )}
+                {result.preview.length > 0 && (
+                  <ul className="mt-1 list-disc pl-4">
+                    {result.preview.slice(0, 6).map(function (item, index) { return <li key={index}>Baris {item.line}: {item.status} · {item.title}</li>; })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      }
 
       function OrgDigestPanel() {
         const [busy, setBusy] = useState("");
@@ -1827,6 +1933,7 @@
         const [busySlot, setBusySlot] = useState("");
         const [message, setMessage] = useState("");
         const [editingAppointment, setEditingAppointment] = useState(null);
+        const [history, setHistory] = useState(null);
 
         const load = async function () {
           try { setOrg(await callServer("getOrganisationBootstrap")); }
@@ -1896,6 +2003,18 @@
                                 Tarikh
                               </button>
                             )}
+                            <button
+                              onClick={async function () {
+                                setHistory({ label: position.titleMY + " · " + department.nameMY, loading: true, rows: [] });
+                                try {
+                                  const result = await callServer("getPositionHistory", { positionId: position.positionId, departmentId: department.departmentId });
+                                  setHistory({ label: position.titleMY + " · " + department.nameMY, loading: false, rows: result.history || [] });
+                                } catch (err) { setHistory({ label: position.titleMY, loading: false, rows: [], error: friendlyError(err.message) }); }
+                              }}
+                              className="text-[10px] font-bold text-slate-600 underline"
+                            >
+                              Sejarah
+                            </button>
                           </li>
                         );
                       })}
