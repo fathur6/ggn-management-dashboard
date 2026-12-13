@@ -27,6 +27,7 @@ changing the tactical project model.
 | Position CRUD (create, rename, deactivate, delete) | Implemented — Tetapan → Jawatan |
 | Email notifications | Implemented, opt-in via `NOTIFY_EMAIL=on` script property |
 | CSV export of task registers | Implemented |
+| CSV import of tasks | Implemented — Tetapan → Import tugasan (CSV) |
 
 ## New sheets (all additive)
 
@@ -145,6 +146,26 @@ Local harness with a `google.script.run` stub
 * Ringkasan operational summary renders alongside the tactical KPIs.
 
 Not yet exercised against production data.
+
+## Bulk task import (CSV)
+
+`importOperationalTasks({ csv, dryRun, issuerAppointmentId })`, admin or
+department lead. Columns are order-independent:
+`title, description, recipientEmail, departmentCode, positionCode, priority,
+dueDate, dueTime, relatedProjectId`. The recipient appointment is resolved by
+e-mail, optionally narrowed by department/position code (required when the
+person holds more than one appointment). Duplicates are skipped using a
+`requestKey` built from title + recipient + due date, so re-importing the same
+file is safe. A dry run validates without writing; the batch is audited once.
+
+Note: Google Sheets can lag on read-after-write, so the UI refreshes after an
+import before acting on the new rows.
+
+## Appointment history
+
+`getPositionHistory({ positionId, departmentId })` lists every appointment for
+that slot — current and past — with officer name, type, effective dates and
+active state. Exposed as **Sejarah** on each organisation slot.
 
 ## Appointment effective dates
 
