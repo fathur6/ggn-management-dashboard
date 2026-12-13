@@ -23,7 +23,7 @@ changing the tactical project model.
 | Calendar integration of task deadlines | **Not yet** (phase 5 remainder) |
 | Attachments (Drive) | Implemented — one sub-folder per task under the shared root folder |
 | Appointment administration (UI) | Implemented — Tetapan → Struktur organisasi dan lantikan |
-| Position CRUD (create/rename positions) | **Not yet** |
+| Position CRUD (create, rename, deactivate, delete) | Implemented — Tetapan → Jawatan |
 | Email notifications | Implemented, opt-in via `NOTIFY_EMAIL=on` script property |
 | CSV export of task registers | Implemented |
 
@@ -144,6 +144,17 @@ Local harness with a `google.script.run` stub
 * Ringkasan operational summary renders alongside the tactical KPIs.
 
 Not yet exercised against production data.
+
+## Position administration
+
+`createPosition`, `updatePosition` and `deletePosition` are admin-only and
+audited. Deactivation is refused while active appointments reference the
+position; deletion is refused while any chart node or appointment references
+it, so history is never orphaned. The Settings panel lists every position with
+its code, an active/inactive chip, and Sunting / Nyahaktif / Padam actions.
+
+Verified on 2026-12-13: created `TEST_TEMP`, renamed it, deleted it; the
+position count returned to 8.
 
 ## Attachments
 
