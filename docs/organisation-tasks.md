@@ -147,6 +147,25 @@ Local harness with a `google.script.run` stub
 
 Not yet exercised against production data.
 
+## Linking a task to a tactical project
+
+The task form no longer asks for a free-text project id. **Projek taktikal
+berkaitan** is a dropdown of every legacy project below 100% (`getProjectOptions`),
+showing title · department · progress.
+
+Choosing **+ Cipta projek taktikal baharu…** opens an inline panel (title,
+department, start date, baseline date, priority). `createLegacyProject` appends a
+row to `Status Projek PPS` — the same sheet the dashboard reads — with 0%
+progress, so the new project immediately appears in Ringkasan and Projek & Skop.
+The action is audited.
+
+`deleteLegacyProject` removes a project created by mistake, but only while it is
+still at 0%, has no actual finish date and no linked operational tasks.
+
+Verified on 2026-12-13: created a test project (17 → 18 open projects, id
+`STATUS-PROJEK-PPS-31`), confirmed it appeared in the options list, then deleted
+it (back to 17).
+
 ## Bulk task import (CSV)
 
 `importOperationalTasks({ csv, dryRun, issuerAppointmentId })`, admin or
