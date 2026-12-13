@@ -1627,6 +1627,146 @@ function shareWithTaskAudience_(file, view) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Appointment maintenance, test-record purge and daily digest
+ * ------------------------------------------------------------------ */
+
+function updateAppointment(payload) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = ss.getSheetByName('Appointments');
+    const located = findById_(sheet, 'appointmentId', required_(payload.appointmentId, 'appointmentId'));
+    const from = payload.effectiveFrom === undefined ? located.record.effectiveFrom : optionalIsoDate_(payload.effectiveFrom, 'effectiveFrom');
+    const to = payload.effectiveTo === undefined ? located.record.effectiveTo : optionalIsoDate_(payload.effectiveTo, 'effectiveTo');
+    if (from && to && from > to) throw new Error('Tarikh mula mesti sebelum tarikh tamat.');
+    const updated = Object.assign({}, located.record, {
+      effectiveFrom: from,
+      effectiveTo: to,
+      appointmentType: payload.appointmentType === undefined ? located.record.appointmentType : clean_(payload.appointmentType) || 'PERMANENT',
+      updatedAt: now_()
+    });
+    replaceRecord_(sheet, located.row, updated);
+    writeAudit_(ss, 'Appointment', updated.appointmentId, 'UPDATED', '', '', context.identity, {
+      before: { from: located.record.effectiveFrom, to: located.record.effectiveTo, type: located.record.appointmentType },
+      after: { from: from, to: to, type: updated.appointmentType }
+    });
+    return response_({ appointment: updated });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Permanently removes a cancelled task and its child rows, plus its Drive
+ * folder. Only CANCELLED tasks can be purged, so live work is never lost.
+ */
+function purgeCancelledTask(taskId) {
+  const context = orgIdentity_();
+  assertOrgAdmin_(context);
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const tasks = readOrgTable_(ss, 'OpTasks');
+    const task = orgFind_(tasks, 'taskId', required_(taskId, 'taskId'));
+    if (!task) throw new Error('Tugasan tidak dijumpai.');
+    if (clean_(task.recordState) !== 'CANCELLED') throw new Error('Hanya tugasan yang dibatalkan boleh dipadam sepenuhnya.');
+
+    ['OpTaskAssignments', 'OpTaskComments', 'OpTaskProgress', 'OpNotifications'].forEach(function(name) {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; })
+        .filter(function(entry) { return clean_(entry.record.taskId) === clean_(taskId); })
+        .map(function(entry) { return entry.row; })
+        .sort(function(a, b) { return b - a; });
+      rows.forEach(function(rowNumber) { sheet.deleteRow(rowNumber); });
+    });
+
+    const taskSheet = ss.getSheetByName('OpTasks');
+    const taskRows = readTable_(taskSheet).map(function(record, index) { return { record: record, row: index + 2 }; })
+      .filter(function(entry) { return clean_(entry.record.taskId) === clean_(taskId); })
+      .map(function(entry) { return entry.row; })
+      .sort(function(a, b) { return b - a; });
+    taskRows.forEach(function(rowNumber) { taskSheet.deleteRow(rowNumber); });
+
+    try {
+      const folder = taskAttachmentFolder_(task.taskCode, false);
+      if (folder) {
+        const files = folder.getFiles();
+        while (files.hasNext()) files.next().setTrashed(true);
+        folder.setTrashed(true);
+      }
+    } catch (error) {
+      // Drive cleanup is best effort; the sheet rows are already gone.
+    }
+
+    writeAudit_(ss, 'OperationalTask', taskId, 'PURGED', '', '', context.identity, { taskCode: task.taskCode, title: task.title });
+    return response_({ removed: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** One digest e-mail per user with their open workload. */
+function sendTaskDigest() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar digest.');
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  if (!notificationsEmailEnabled_()) return response_({ skipped: true, reason: 'NOTIFY_EMAIL bukan "on"' });
+  const tasks = loadOperationalTasks_(ss).filter(function(task) {
+    return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED';
+  });
+  const byUser = {};
+  tasks.forEach(function(task) {
+    const view = taskView_(task, { email: 'digest@local' }, {});
+    const email = view.assignment ? view.assignment.recipientUserId : '';
+    if (!email) return;
+    if (!byUser[email]) byUser[email] = [];
+    byUser[email].push(view);
+  });
+  let sent = 0;
+  Object.keys(byUser).forEach(function(email) {
+    const mine = byUser[email];
+    const overdue = mine.filter(function(task) { return task.deadlineHealth === 'OVERDUE'; });
+    const soon = mine.filter(function(task) { return task.deadlineHealth === 'DUE_SOON' || task.deadlineHealth === 'DUE_TODAY'; });
+    const lines = ['Ringkasan tugasan PPS GGN', '', 'Aktif: ' + mine.length + ' · Lewat: ' + overdue.length + ' · Hampir tamat: ' + soon.length, ''];
+    mine.slice(0, 12).forEach(function(task) {
+      lines.push('• ' + task.taskCode + ' · ' + task.title + ' · ' + (task.dueDate || 'tiada tarikh') + ' · ' + HEALTH_LABEL_FOR_DIGEST_(task.deadlineHealth));
+    });
+    lines.push('', 'Buka: ' + ScriptApp.getService().getUrl());
+    try {
+      MailApp.sendEmail({ to: email, subject: '[GGN] Ringkasan tugasan harian', body: lines.join('\n') });
+      sent += 1;
+    } catch (error) {
+      writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
+    }
+  });
+  return response_({ sent: sent, users: Object.keys(byUser).length });
+}
+
+function HEALTH_LABEL_FOR_DIGEST_(health) {
+  const labels = { ON_TRACK: 'mengikut jadual', DUE_SOON: 'hampir tamat', DUE_TODAY: 'tamat hari ini', OVERDUE: 'lewat', NO_DEADLINE: 'tiada tarikh' };
+  return labels[health] || health;
+}
+
+/** Installs (once) the daily digest trigger at 08:00 Asia/Kuala_Lumpur. */
+function installTaskDigestTrigger() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
+  const existing = ScriptApp.getProjectTriggers().filter(function(trigger) { return trigger.getHandlerFunction() === 'sendTaskDigest'; });
+  if (existing.length) return response_({ installed: false, message: 'Trigger sudah wujud.' });
+  ScriptApp.newTrigger('sendTaskDigest').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Kuala_Lumpur').create();
+  return response_({ installed: true });
+}
+
+/* ------------------------------------------------------------------ *
  * Chart node administration (parent, order, add, remove)
  * ------------------------------------------------------------------ */
 

@@ -1409,6 +1409,7 @@
             {data.user.role === "PPS_ADMIN" && (
               <Card title="Tindakan pentadbir">
                 <OrgMigrationPanel />
+                <OrgDigestPanel />
                 <OrgAdminPanel />
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -1579,6 +1580,36 @@
 
 
 
+
+
+      function OrgDigestPanel() {
+        const [busy, setBusy] = useState("");
+        const [result, setResult] = useState("");
+        const run = async function (action) {
+          setBusy(action); setResult("");
+          try {
+            if (action === "send") {
+              const r = await callServer("sendTaskDigest");
+              setResult(r.skipped ? "Digest dilangkau: " + r.reason : "Digest dihantar kepada " + r.sent + " pengguna.");
+            } else {
+              const r = await callServer("installTaskDigestTrigger");
+              setResult(r.installed ? "Trigger harian 8:00 pagi dipasang." : r.message);
+            }
+          } catch (err) { setResult(friendlyError(err.message)); }
+          finally { setBusy(""); }
+        };
+        return (
+          <div className="mb-3 rounded-xl border border-slate-200 p-3">
+            <p className="text-xs font-bold">Digest e-mel tugasan</p>
+            <p className="text-[11px] text-slate-500">Ringkasan harian beban kerja setiap pegawai. Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button disabled={!!busy} onClick={function () { run("send"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "send" ? "Menghantar..." : "Hantar digest sekarang"}</button>
+              <button disabled={!!busy} onClick={function () { run("install"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "install" ? "Memasang..." : "Pasang trigger 8:00 pagi"}</button>
+            </div>
+            {result && <p className="mt-2 rounded bg-slate-50 p-2 text-[11px] text-slate-700">{result}</p>}
+          </div>
+        );
+      }
 
       function NodeAdmin() {
         const [org, setOrg] = useState(null);
@@ -1795,6 +1826,7 @@
         const [error, setError] = useState("");
         const [busySlot, setBusySlot] = useState("");
         const [message, setMessage] = useState("");
+        const [editingAppointment, setEditingAppointment] = useState(null);
 
         const load = async function () {
           try { setOrg(await callServer("getOrganisationBootstrap")); }
@@ -1856,6 +1888,14 @@
                                 return <option key={person.email} value={person.email}>{person.displayName || person.email}</option>;
                               })}
                             </select>
+                            {current && (
+                              <button
+                                onClick={function () { setEditingAppointment({ appointmentId: current.appointmentId, effectiveFrom: current.effectiveFrom || "", effectiveTo: current.effectiveTo || "", appointmentType: current.appointmentType || "PERMANENT", label: position.titleMY + " · " + department.nameMY }); }}
+                                className="text-[10px] font-bold text-cobalt underline"
+                              >
+                                Tarikh
+                              </button>
+                            )}
                           </li>
                         );
                       })}
