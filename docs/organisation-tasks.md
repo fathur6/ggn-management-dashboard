@@ -210,6 +210,20 @@ Restricted to PPS Admin and refused for any task that is not cancelled, so live
 work cannot be lost. Used once to remove the attachment test task on
 2026-12-13.
 
+## Position card counts
+
+Cards show three badges: **aktif** (blue), **tertunggak** (red — white text when
+non-zero) and **siap** (green). Counts are matched through the assignment's
+`recipientAppointmentId`, which the task view previously omitted — every card
+reported 0 until that was fixed on 2026-12-14.
+
+## Academic support hierarchy (2026-12-14)
+
+Added four administrative positions under the Assistant Registrar (Academic):
+`PPT_AKD_1` Norshuhada, `PPT_AKD_2` Nur Afiqah, each supervising one
+`PTPO_AKD_*` (Wan Nor Akmal, Intan Nadhirah). Their `People.department` moved to
+Akademik. The chart now has 14 nodes and 9 officers in Akademik.
+
 ## Chart node administration
 
 `saveOrgNode` and `deleteOrgNode` (admin only, audited) manage the department
