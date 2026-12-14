@@ -1193,6 +1193,7 @@ function taskView_(task, me, peopleByEmail) {
     deadlineHealth: deadlineHealth_(task),
     assignment: accountable ? {
       assignmentId: accountable.assignmentId,
+      recipientAppointmentId: clean_(accountable.recipientAppointmentId),
       recipientUserId: clean_(accountable.recipientUserId).toLowerCase(),
       recipientName: accountable.recipientNameSnapshot,
       recipientPosition: accountable.recipientPositionSnapshot,
