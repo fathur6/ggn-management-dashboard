@@ -3112,6 +3112,8 @@
         const [reason, setReason] = useState("");
         const [attachments, setAttachments] = useState([]);
         const [uploading, setUploading] = useState(false);
+        const [editing, setEditing] = useState(null);
+        const [savingEdit, setSavingEdit] = useState(false);
 
         const loadAttachments = async function () {
           try {
@@ -3160,9 +3162,71 @@
               <OrgChip status={task.status} />
               <HealthChip health={task.deadlineHealth} />
               <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{PRIORITY_LABEL[task.priority] || task.priority}</span>
+              {(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && !editing && (
+                <button
+                  onClick={function () {
+                    setEditing({
+                      title: task.title, description: task.description, priority: task.priority,
+                      dueDate: task.dueDate || "", dueTime: task.dueTime || "",
+                      relatedProjectId: task.relatedProjectId || "",
+                    });
+                  }}
+                  className="ml-auto rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-bold text-slate-700"
+                >
+                  Sunting arahan
+                </button>
+              )}
             </div>
-            <h2 className="mt-2 text-xl font-extrabold leading-snug">{task.title}</h2>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
+            {editing ? (
+              <form
+                className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3"
+                onSubmit={async function (event) {
+                  event.preventDefault();
+                  setSavingEdit(true); setError("");
+                  try {
+                    await callServer("updateOperationalTask", {
+                      taskId: task.taskId, version: Number(task.version),
+                      title: editing.title, description: editing.description, priority: editing.priority,
+                      dueDate: editing.dueDate, dueTime: editing.dueTime, relatedProjectId: editing.relatedProjectId,
+                    });
+                    setEditing(null);
+                    await onRefresh();
+                  } catch (err) { setError(friendlyError(err.message)); }
+                  finally { setSavingEdit(false); }
+                }}
+              >
+                <Field label="Tajuk arahan" required><input value={editing.title} onChange={function (e) { setEditing(Object.assign({}, editing, { title: e.target.value })); }} className="field" required /></Field>
+                <Field label="Arahan / keterangan" required><textarea rows="4" value={editing.description} onChange={function (e) { setEditing(Object.assign({}, editing, { description: e.target.value })); }} className="field" required /></Field>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="Keutamaan">
+                    <select value={editing.priority} onChange={function (e) { setEditing(Object.assign({}, editing, { priority: e.target.value })); }} className="field">
+                      {Object.keys(PRIORITY_LABEL).map(function (key) { return <option key={key} value={key}>{PRIORITY_LABEL[key]}</option>; })}
+                    </select>
+                  </Field>
+                  <Field label="Tarikh akhir" required><input type="date" value={editing.dueDate} onChange={function (e) { setEditing(Object.assign({}, editing, { dueDate: e.target.value })); }} className="field" required /></Field>
+                  <Field label="Masa"><input type="time" value={editing.dueTime} onChange={function (e) { setEditing(Object.assign({}, editing, { dueTime: e.target.value })); }} className="field" /></Field>
+                </div>
+                <Field label="Projek taktikal berkaitan">
+                  <select value={editing.relatedProjectId} onChange={function (e) { setEditing(Object.assign({}, editing, { relatedProjectId: e.target.value })); }} className="field">
+                    <option value="">— tiada kaitan —</option>
+                    {(projects || []).map(function (project) { return <option key={project.id} value={project.id}>{project.title}</option>; })}
+                    {task.relatedProjectId && !(projects || []).some(function (p) { return p.id === task.relatedProjectId; }) && (
+                      <option value={task.relatedProjectId}>{task.relatedProjectId}</option>
+                    )}
+                  </select>
+                </Field>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                  <button disabled={savingEdit} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingEdit ? "Menyimpan..." : "Simpan suntingan"}</button>
+                </div>
+                <p className="text-[10px] text-slate-500">Penerima akan dimaklumkan dan perubahan direkod dalam sejarah aktiviti.</p>
+              </form>
+            ) : (
+              <>
+                <h2 className="mt-2 text-xl font-extrabold leading-snug">{task.title}</h2>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
+              </>
+            )}
 
             <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-slate-50 p-3 text-center">
               <div>

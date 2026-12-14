@@ -1475,6 +1475,76 @@ function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
   }
 }
 
+/**
+ * Issuer (or PPS Admin) edits an issued instruction: title, description,
+ * priority, deadline and linked project. The recipient is notified and the
+ * change is recorded in the progress history and the audit log.
+ */
+function updateOperationalTask(payload) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const taskId = required_(payload.taskId, 'taskId');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const taskSheet = ss.getSheetByName('OpTasks');
+    const located = findById_(taskSheet, 'taskId', taskId);
+    assertVersion_(located.record, payload.version);
+    const task = located.record;
+    const isIssuer = clean_(task.issuerUserId).toLowerCase() === context.identity.email;
+    if (!isIssuer && context.role !== 'PPS_ADMIN') throw new Error('Hanya pemberi arahan atau PPS Admin boleh menyunting arahan ini.');
+    if (clean_(task.status) === 'COMPLETED') throw new Error('Tugasan telah selesai. Buka semula terlebih dahulu.');
+    if (clean_(task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
+
+    const nextDueDate = payload.dueDate === undefined ? clean_(task.dueDate) : isoDate_(payload.dueDate, 'dueDate');
+    const nextDueTime = payload.dueTime === undefined ? clean_(task.dueTime) : clean_(payload.dueTime);
+    if (nextDueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(nextDueTime)) throw new Error('Masa mesti dalam format HH:mm.');
+    const nextPriority = payload.priority === undefined ? clean_(task.priority) : clean_(payload.priority).toUpperCase();
+    if (nextPriority && ORG_PRIORITIES_.indexOf(nextPriority) === -1) throw new Error('Keutamaan tidak sah.');
+
+    const updated = Object.assign({}, task, {
+      title: payload.title === undefined ? task.title : required_(payload.title, 'title'),
+      description: payload.description === undefined ? task.description : required_(payload.description, 'description'),
+      priority: nextPriority || 'NORMAL',
+      dueDate: nextDueDate,
+      dueTime: nextDueTime,
+      relatedProjectId: payload.relatedProjectId === undefined ? task.relatedProjectId : clean_(payload.relatedProjectId),
+      updatedAt: now_(), updatedBy: context.identity.email, version: Number(task.version) + 1
+    });
+
+    orgReplace_(ss, 'OpTasks', located.row, updated);
+    const changes = [];
+    if (clean_(task.title) !== clean_(updated.title)) changes.push('tajuk');
+    if (clean_(task.description) !== clean_(updated.description)) changes.push('arahan');
+    if (clean_(task.dueDate) !== clean_(updated.dueDate) || clean_(task.dueTime) !== clean_(updated.dueTime)) changes.push('tarikh akhir');
+    if (clean_(task.priority) !== clean_(updated.priority)) changes.push('keutamaan');
+    if (clean_(task.relatedProjectId) !== clean_(updated.relatedProjectId)) changes.push('projek');
+    const note = changes.length ? 'Arahan disunting (' + changes.join(', ') + ')' : 'Arahan disunting';
+    orgAppend_(ss, 'OpTaskProgress', {
+      historyId: newId_('HISTORY'), taskId: taskId, assignmentId: '',
+      previousStatus: task.status, newStatus: updated.status,
+      previousProgress: task.progress, newProgress: updated.progress,
+      updateNote: note, updatedBy: context.identity.email, updatedAt: now_()
+    });
+    const assignments = readOrgTable_(ss, 'OpTaskAssignments').filter(function(a) { return clean_(a.taskId) === clean_(taskId); });
+    const recipient = assignments[0];
+    if (recipient) {
+      notifyUser_(ss, recipient.recipientUserId, taskId, 'TASK_UPDATED', 'Arahan dikemas kini: ' + updated.title,
+        context.person.displayName + ' menyunting ' + (changes.join(', ') || 'arahan') + ' bagi ' + updated.taskCode + '.');
+    }
+    writeAudit_(ss, 'OperationalTask', taskId, 'ISSUER_EDITED', task.version, updated.version, context.identity, {
+      before: { title: task.title, dueDate: task.dueDate, dueTime: task.dueTime, priority: task.priority, relatedProjectId: task.relatedProjectId },
+      after: { title: updated.title, dueDate: updated.dueDate, dueTime: updated.dueTime, priority: updated.priority, relatedProjectId: updated.relatedProjectId },
+      changes: changes
+    });
+    return response_({ task: jsonSafe_(taskView_(Object.assign({}, updated, { assignments: assignments }), { email: context.identity.email }, {})) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function acknowledgeOperationalTask(taskId, expectedVersion) {
   return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
     if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email) {
