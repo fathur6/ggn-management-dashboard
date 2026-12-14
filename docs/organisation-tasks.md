@@ -212,8 +212,10 @@ work cannot be lost. Used once to remove the attachment test task on
 
 ## Position card counts
 
-Cards show three badges: **aktif** (blue), **tertunggak** (red — white text when
-non-zero) and **siap** (green). Counts are matched through the assignment's
+Cards show three badges: **aktif** (blue), **tertunggak** and **siap** (green).
+The tertunggak badge is pale red at zero and switches to a solid red fill with
+white text as soon as the count is one or more — verified live on 2026-12-14
+with a temporary overdue task, then cleaned up. Counts are matched through the assignment's
 `recipientAppointmentId`, which the task view previously omitted — every card
 reported 0 until that was fixed on 2026-12-14.
 
