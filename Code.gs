@@ -1669,6 +1669,18 @@ function deleteLegacyProject(sourceId) {
   }
 }
 
+/** Tasks linked to one tactical project (respects the caller's visibility). */
+function getProjectTasks(projectId) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const id = required_(projectId, 'projectId');
+  const tasks = visibleTasksFor_(loadOperationalTasks_(ss), context)
+    .filter(function(task) { return clean_(task.relatedProjectId) === clean_(id); });
+  const views = tasks.map(function(task) { return taskView_(task, { email: context.identity.email }, {}); });
+  return response_({ tasks: jsonSafe_(views) });
+}
+
 function getProjectOptions() {
   const context = orgIdentity_();
   const ss = context.ss;

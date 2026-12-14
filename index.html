@@ -336,6 +336,7 @@
         const [selectedLegacy, setSelectedLegacy] = useState(null);
         const [orgMounted, setOrgMounted] = useState(false);
         const [pendingOrgTask, setPendingOrgTask] = useState(null);
+        const [pendingOrgProject, setPendingOrgProject] = useState(null);
         const [showTaskForm, setShowTaskForm] = useState(false);
         const [showInitiativeForm, setShowInitiativeForm] = useState(false);
         const [showPersonForm, setShowPersonForm] = useState(false);
@@ -397,6 +398,7 @@
           transition,
           openOrg: () => { setOrgMounted(true); setView("org"); },
           onOpenOrgTask: (taskId) => { setOrgMounted(true); setView("org"); setPendingOrgTask(taskId); },
+          onNewTaskForProject: (projectId) => { setOrgMounted(true); setView("org"); setPendingOrgProject(projectId); },
         };
 
         return (
@@ -447,7 +449,8 @@
                 {view === "kalendar" && <CalendarView {...shared} />}
                 {orgMounted && (
                   <div className={view === "org" ? "" : "hidden"}>
-                    <OrgModule data={data} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)} />
+                    <OrgModule data={data} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)}
+                      openProjectId={pendingOrgProject} onProjectHandled={() => setPendingOrgProject(null)} />
                   </div>
                 )}
                 {view === "tetapan" && <Settings {...shared} />}
@@ -477,6 +480,8 @@
                 canManage={canManage}
                 busy={busy}
                 onClose={() => setSelectedLegacy(null)}
+                onOpenOrgTask={(taskId) => { setSelectedLegacy(null); setOrgMounted(true); setView("org"); setPendingOrgTask(taskId); }}
+                onNewTaskForProject={(projectId) => { setSelectedLegacy(null); setOrgMounted(true); setView("org"); setPendingOrgProject(projectId); }}
                 onSave={(payload) => run(() => callServer("updateLegacyProject", payload), "Projek legasi dikemas kini").then(() => setSelectedLegacy(null))}
               />
             )}
@@ -2061,7 +2066,15 @@
         );
       }
 
-      function LegacyDrawer({ project, canManage, busy, onClose, onSave }) {
+      function LegacyDrawer({ project, canManage, busy, onClose, onSave, onOpenOrgTask, onNewTaskForProject }) {
+        const [linked, setLinked] = useState(null);
+        useEffect(function () {
+          let alive = true;
+          callServer("getProjectTasks", project.sourceId)
+            .then(function (result) { if (alive) setLinked(result.tasks || []); })
+            .catch(function () { if (alive) setLinked([]); });
+          return function () { alive = false; };
+        }, [project.sourceId]);
         const [form, setForm] = useState({
           progress: project.progressValue,
           baselineDate: isoValue(project.baseline),
@@ -2101,6 +2114,34 @@
             <section className="mt-5">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Catatan</h3>
               <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">{project.notes || "Tiada catatan."}</p>
+            </section>
+
+            <section className="mt-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold">Arahan berkaitan ({linked ? linked.length : "…"})</h3>
+                {canManage && (
+                  <button onClick={function () { onNewTaskForProject(project.sourceId); }} className="text-xs font-bold text-cobalt underline">+ Arahan untuk projek ini</button>
+                )}
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {(linked || []).map(function (task) {
+                  return (
+                    <li key={task.taskId}>
+                      <button onClick={function () { onOpenOrgTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-left hover:bg-slate-50">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] font-bold">{task.title}</span>
+                          <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (ORG_STATUS_STYLE[task.status] || "bg-slate-100 text-slate-600")}>{ORG_STATUS_LABEL[task.status] || task.status}</span>
+                        </span>
+                        <span className="mt-0.5 flex items-center justify-between text-[10px] text-slate-500">
+                          <span>{task.assignment ? task.assignment.recipientName : "—"}</span>
+                          <span>{task.dueDate || "tiada tarikh"} · {task.progress}%</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+                {linked && !linked.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-400">Belum ada arahan untuk projek ini.</li>}
+              </ul>
             </section>
 
             {canManage ? (
@@ -2458,7 +2499,7 @@
         );
       }
 
-      function OrgModule({ data, openTaskId, onTaskOpened }) {
+      function OrgModule({ data, openTaskId, onTaskOpened, openProjectId, onProjectHandled }) {
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState("");
         const [org, setOrg] = useState(null);
@@ -2557,6 +2598,12 @@
           openTask(openTaskId);
           if (onTaskOpened) onTaskOpened();
         }, [openTaskId, org]);
+
+        useEffect(function () {
+          if (!openProjectId || !org) return;
+          setTaskForm({ recipientAppointmentId: "", relatedProjectId: openProjectId });
+          if (onProjectHandled) onProjectHandled();
+        }, [openProjectId, org]);
 
         if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Memuatkan struktur organisasi...</div>;
         if (error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button onClick={load} className="ml-2 font-bold underline">Cuba lagi</button></div>;
@@ -2924,7 +2971,7 @@
           priority: "NORMAL",
           dueDate: "",
           dueTime: "",
-          relatedProjectId: "",
+          relatedProjectId: (prefill && prefill.relatedProjectId) || "",
         });
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState("");
