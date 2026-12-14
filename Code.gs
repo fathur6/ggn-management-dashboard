@@ -1156,11 +1156,23 @@ function sheetDateIso_(value) {
   return match ? match[1] : text;
 }
 
+/** Sheets stores "10:00" as a time-of-day Date; normalise back to HH:mm. */
+function sheetTimeIso_(value) {
+  if (!value) return '';
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    if (isNaN(value.getTime())) return '';
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'HH:mm');
+  }
+  const text = clean_(value);
+  const match = text.match(/(\d{2}:\d{2})/);
+  return match ? match[1] : text;
+}
+
 function deadlineHealth_(task) {
   const status = clean_(task.status);
   const dueDate = sheetDateIso_(task.dueDate);
   if (!dueDate) return 'NO_DEADLINE';
-  const dueTime = clean_(task.dueTime) || '23:59';
+  const dueTime = sheetTimeIso_(task.dueTime) || '23:59';
   const due = new Date(dueDate + 'T' + (dueTime.length === 5 ? dueTime : '23:59') + ':00+08:00');
   if (isNaN(due.getTime())) return 'NO_DEADLINE';
   const completedAt = task.completedAt;
@@ -1186,7 +1198,7 @@ function taskView_(task, me, peopleByEmail) {
     issuerUserId: clean_(task.issuerUserId).toLowerCase(), issuerName: task.issuerNameSnapshot, issuerPosition: task.issuerPositionSnapshot,
     issuerDepartmentId: task.issuerDepartmentId, ownerDepartmentId: task.ownerDepartmentId,
     relatedProjectId: task.relatedProjectId, parentTaskId: task.parentTaskId,
-    priority: task.priority || 'NORMAL', issuedAt: task.issuedAt, dueDate: sheetDateIso_(task.dueDate), dueTime: task.dueTime,
+    priority: task.priority || 'NORMAL', issuedAt: task.issuedAt, dueDate: sheetDateIso_(task.dueDate), dueTime: sheetTimeIso_(task.dueTime),
     status: task.status, progress: Number(task.progress || 0), recordState: task.recordState || 'PUBLISHED',
     completedAt: task.completedAt, completedBy: task.completedBy,
     createdAt: task.createdAt, updatedAt: task.updatedAt, version: Number(task.version || 1),
@@ -1499,7 +1511,7 @@ function updateOperationalTask(payload) {
     if (clean_(task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
 
     const nextDueDate = payload.dueDate === undefined ? clean_(task.dueDate) : isoDate_(payload.dueDate, 'dueDate');
-    const nextDueTime = payload.dueTime === undefined ? clean_(task.dueTime) : clean_(payload.dueTime);
+    const nextDueTime = payload.dueTime === undefined ? sheetTimeIso_(task.dueTime) : clean_(payload.dueTime);
     if (nextDueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(nextDueTime)) throw new Error('Masa mesti dalam format HH:mm.');
     const nextPriority = payload.priority === undefined ? clean_(task.priority) : clean_(payload.priority).toUpperCase();
     if (nextPriority && ORG_PRIORITIES_.indexOf(nextPriority) === -1) throw new Error('Keutamaan tidak sah.');
@@ -1518,7 +1530,7 @@ function updateOperationalTask(payload) {
     const changes = [];
     if (clean_(task.title) !== clean_(updated.title)) changes.push('tajuk');
     if (clean_(task.description) !== clean_(updated.description)) changes.push('arahan');
-    if (clean_(task.dueDate) !== clean_(updated.dueDate) || clean_(task.dueTime) !== clean_(updated.dueTime)) changes.push('tarikh akhir');
+    if (clean_(task.dueDate) !== clean_(updated.dueDate) || sheetTimeIso_(task.dueTime) !== sheetTimeIso_(updated.dueTime)) changes.push('tarikh akhir');
     if (clean_(task.priority) !== clean_(updated.priority)) changes.push('keutamaan');
     if (clean_(task.relatedProjectId) !== clean_(updated.relatedProjectId)) changes.push('projek');
     const note = changes.length ? 'Arahan disunting (' + changes.join(', ') + ')' : 'Arahan disunting';
