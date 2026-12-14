@@ -223,6 +223,24 @@ Restricted to PPS Admin and refused for any task that is not cancelled, so live
 work cannot be lost. Used once to remove the attachment test task on
 2026-12-13.
 
+## Direct links (deep links)
+
+`doGet` accepts `?view=` and the client starts on that view, so a bookmark lands
+straight on the page after the Google sign-in redirect.
+
+| View | URL suffix |
+| --- | --- |
+| Ringkasan | `?view=ringkasan` (default) |
+| Projek & Skop | `?view=projek` |
+| Organisasi & Tugasan | `?view=org` |
+| Timeline | `?view=timeline` |
+| Pencapaian | `?view=pencapaian` |
+| Kalendar | `?view=kalendar` |
+| Tetapan | `?view=tetapan` |
+
+Unknown values fall back to Ringkasan. The Organisasi module mounts automatically
+when the view is `org`.
+
 ## Issuer editing
 
 The issuer (or PPS Admin) can edit an issued instruction from the task drawer:
