@@ -223,6 +223,18 @@ Restricted to PPS Admin and refused for any task that is not cancelled, so live
 work cannot be lost. Used once to remove the attachment test task on
 2026-12-13.
 
+## Issuer editing
+
+The issuer (or PPS Admin) can edit an issued instruction from the task drawer:
+**Sunting arahan** opens an inline form for title, description, priority, due
+date/time and linked project. `updateOperationalTask` validates the input,
+writes a progress-history entry listing what changed, notifies the recipient and
+records an audit event. Completed or cancelled tasks must be reopened first.
+
+Writing `10:00` into a Sheets cell stores a time-of-day value; `sheetTimeIso_`
+normalises it back to `HH:mm` for display, editing and deadline calculations
+(before this, a task with a due time rendered as a 1899 ISO timestamp).
+
 ## Position card counts
 
 Cards show three badges: **aktif** (blue), **tertunggak** and **siap** (green).
