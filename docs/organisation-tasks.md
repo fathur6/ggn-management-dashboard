@@ -166,6 +166,19 @@ Verified on 2026-12-13: created a test project (17 → 18 open projects, id
 `STATUS-PROJEK-PPS-31`), confirmed it appeared in the options list, then deleted
 it (back to 17).
 
+### Multiple instructions per project
+
+Any number of operational tasks may point at the same tactical project; there is
+no uniqueness constraint on `relatedProjectId`. The project drawer lists them
+(`getProjectTasks`) with status, recipient, due date and progress, links each to
+its task detail, and offers **+ Arahan untuk projek ini**, which opens the task
+form pre-filled with that project.
+
+Caveat: legacy project ids are derived from the sheet row number
+(`STATUS-PROJEK-PPS-<row>`), so deleting a legacy row shifts the ids of every
+row below it. `deleteLegacyProject` therefore refuses to delete a project that
+still has linked tasks. A future improvement is an immutable project id column.
+
 ## Bulk task import (CSV)
 
 `importOperationalTasks({ csv, dryRun, issuerAppointmentId })`, admin or
