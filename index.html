@@ -65,6 +65,7 @@
     </style>
   </head>
   <body>
+    <meta name="app-initial-view" content="<?= initialView || 'ringkasan' ?>" />
     <div id="pps-dashboard-root"></div>
     <script type="text/babel" data-presets="react">
       const { useEffect, useMemo, useRef, useState } = React;
@@ -327,7 +328,11 @@
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState("");
         const [busy, setBusy] = useState(false);
-        const [view, setView] = useState("ringkasan");
+        const [view, setView] = useState(function () {
+          const meta = document.querySelector('meta[name="app-initial-view"]');
+          const requested = meta ? String(meta.getAttribute("content") || "").toLowerCase() : "";
+          return ["ringkasan", "projek", "org", "timeline", "pencapaian", "kalendar", "tetapan"].indexOf(requested) === -1 ? "ringkasan" : requested;
+        });
         const [navOpen, setNavOpen] = useState(false);
         const [department, setDepartment] = useState("Semua Jabatan");
         const [selectedTask, setSelectedTask] = useState(null);
@@ -335,6 +340,7 @@
         const [selectedPerson, setSelectedPerson] = useState(null);
         const [selectedLegacy, setSelectedLegacy] = useState(null);
         const [orgMounted, setOrgMounted] = useState(false);
+        useEffect(function () { if (view === "org") setOrgMounted(true); }, []);
         const [pendingOrgTask, setPendingOrgTask] = useState(null);
         const [pendingOrgProject, setPendingOrgProject] = useState(null);
         const [showTaskForm, setShowTaskForm] = useState(false);

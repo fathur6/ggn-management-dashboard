@@ -81,10 +81,16 @@ function resolveAccess_() {
   return { ok: true, email: email };
 }
 
-function doGet() {
+const APP_VIEWS_ = ['ringkasan', 'projek', 'org', 'timeline', 'pencapaian', 'kalendar', 'tetapan'];
+
+function doGet(event) {
   const access = resolveAccess_();
   if (!access.ok) return renderAccessDenied_(access);
-  return HtmlService.createTemplateFromFile('index').evaluate()
+  const requested = clean_(event && event.parameter && event.parameter.view).toLowerCase();
+  const initialView = APP_VIEWS_.indexOf(requested) === -1 ? 'ringkasan' : requested;
+  const template = HtmlService.createTemplateFromFile('index');
+  template.initialView = initialView;
+  return template.evaluate()
     .setTitle('Pelan Taktikal PPS')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
