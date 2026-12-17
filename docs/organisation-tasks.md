@@ -341,6 +341,22 @@ with a temporary overdue task, then cleaned up. Counts are matched through the a
 `recipientAppointmentId`, which the task view previously omitted — every card
 reported 0 until that was fixed on 2026-12-14.
 
+## Support staff added (2026-12-18)
+
+| Department | Position | Officers |
+| --- | --- | --- |
+| Pentadbiran | Setiausaha Pejabat (under Dekan) | Siti Hazana Azura binti Kamaruddin |
+| Pentadbiran | Pembantu Tadbir (P/O) (under AR Pentadbiran) | Zailawati binti Mohamad |
+| Akademik | Pembantu Tadbir (P/O) (under AR Akademik) | Roshazilah binti Ruslee |
+| HES | Pembantu Tadbir (P/O) (under Timbalan Dekan HES) | Normala binti Yusoff |
+| HES | Penolong Pegawai Tadbir (under AR HES) | Muhammad Hamizan bin Mawaridi |
+| HES | Pembantu Tadbir (P/O) (under AR HES) | Nazatul Faraharisa binti Muhamad Nazer |
+
+Chart is now 20 nodes / 18 positions. Assumptions recorded: Siti Hazana
+reports to the Dekan alongside the AR; the three HES support staff were placed
+per the hand-drawn chart (Normala under the Deputy Dean, Hamizan and Nazatul
+under the AR); Nazatul was created in People as faraharisa@unisza.edu.my.
+
 ## Academic support hierarchy (2026-12-14)
 
 Added four administrative positions under the Assistant Registrar (Academic):
