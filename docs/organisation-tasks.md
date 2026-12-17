@@ -350,12 +350,12 @@ reported 0 until that was fixed on 2026-12-14.
 | Akademik | Pembantu Tadbir (P/O) (under AR Akademik) | Roshazilah binti Ruslee |
 | HES | Pembantu Tadbir (P/O) (under Timbalan Dekan HES) | Normala binti Yusoff |
 | HES | Penolong Pegawai Tadbir (under AR HES) | Muhammad Hamizan bin Mawaridi |
-| HES | Pembantu Tadbir (P/O) (under AR HES) | Nazatul Faraharisa binti Muhamad Nazer |
+| HES | Pembantu Tadbir (P/O) (under AR HES) | Nazatul Faraharisa Muhamad Nazer |
 
 Chart is now 20 nodes / 18 positions. Assumptions recorded: Siti Hazana
 reports to the Dekan alongside the AR; the three HES support staff were placed
 per the hand-drawn chart (Normala under the Deputy Dean, Hamizan and Nazatul
-under the AR); Nazatul was created in People as faraharisa@unisza.edu.my.
+under the AR); Nazatul was created in People as faraharisa@unisza.edu.my and her display name aligned with the Workspace profile.
 
 ## Academic support hierarchy (2026-12-14)
 
