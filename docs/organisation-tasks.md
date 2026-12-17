@@ -207,6 +207,26 @@ history is preserved; the chart simply shows the active one. Settings exposes a
 **Tarikh** action on every occupied slot (validated: start must not be after
 end).
 
+## Rich daily digest (v32)
+
+`sendDailyTaskDigest(force)`:
+
+- Runs **Sunday–Thursday** only (Friday/Saturday skipped unless forced).
+- One **rich HTML e-mail per recipient** with two sections: **Tertunggak** (red
+  fill rows) and **Aktif** (amber for due soon / due today). Bold titles, dark
+  header row, task code, due date, status, progress and health.
+- A **separate rich e-mail per issuer** listing the overdue instructions they
+  issued, with the recipient column (only when the issuer differs from the
+  recipient).
+- Requires `NOTIFY_EMAIL=on`; de-duplicates per day via the
+  `LAST_DIGEST_DATE` script property; failures are written to AuditLog as
+  `DIGEST_FAILED`.
+- `previewDailyTaskDigest()` (admin) returns the HTML without sending.
+- `installTaskDigestTrigger()` installs a single daily trigger at **08:30
+  Asia/Kuala_Lumpur** calling `sendDailyTaskDigest`.
+- Settings → Digest panel offers Hantar sekarang, Pratonton emel and Pasang
+  trigger 8:30 pagi.
+
 ## Daily digest
 
 `sendTaskDigest()` builds one e-mail per officer with their open workload
