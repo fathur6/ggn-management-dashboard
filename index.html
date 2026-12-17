@@ -2556,6 +2556,7 @@
         const [taskForm, setTaskForm] = useState(null);
         const [mineFilter, setMineFilter] = useState("received");
         const [projects, setProjects] = useState([]);
+        const [expandedDepts, setExpandedDepts] = useState(null);
 
         const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(data.user.role);
 
@@ -2609,6 +2610,24 @@
         const departmentName = function (id) {
           const match = (org ? org.departments : []).filter(function (department) { return department.departmentId === id; })[0];
           return match ? match.nameMY : "";
+        };
+
+        const primaryDeptId = (function () {
+          if (!org) return null;
+          const match = (org.departments || []).filter(function (d) { return d.nameMY === org.me.department; })[0];
+          return match ? match.departmentId : (((org.departments || [])[0] || {}).departmentId || null);
+        })();
+        const isDeptOpen = function (id) {
+          if (departmentId !== "ALL") return true;
+          if (expandedDepts) return !!expandedDepts[id];
+          return id === primaryDeptId;
+        };
+        const toggleDept = function (id) {
+          setExpandedDepts(function (prev) {
+            const base = Object.assign({}, prev || (primaryDeptId ? { [primaryDeptId]: true } : {}));
+            base[id] = !base[id];
+            return base;
+          });
         };
 
         const needle = query.trim().toLowerCase();
@@ -2693,32 +2712,56 @@
 
             {tab === "struktur" && (
               <div className="space-y-4">
-                {org.departments.filter(function (department) { return departmentId === "ALL" || department.departmentId === departmentId; }).map(function (department) {
+                {org.departments.filter(function (department) { return departmentId === "ALL" || department.departmentId === departmentId; })
+                  .slice().sort(function (a, b) {
+                    return (a.departmentId === primaryDeptId ? 0 : 1) - (b.departmentId === primaryDeptId ? 0 : 1) || Number(a.displayOrder) - Number(b.displayOrder);
+                  })
+                  .map(function (department) {
                   const deptNodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
                   const deptAppointments = org.appointments.filter(function (appointment) { return appointment.departmentId === department.departmentId; });
                   const activeOfficers = deptAppointments.filter(function (appointment) { return appointment.displayName; }).length;
                   const deptTasks = activeTasks.filter(function (task) { return task.ownerDepartmentId === department.departmentId; });
+                  const open = isDeptOpen(department.departmentId);
+                  const isPrimary = department.departmentId === primaryDeptId;
                   return (
                     <Card
                       key={department.departmentId}
-                      title={department.nameMY}
+                      title={
+                        <span className="flex items-center gap-2">
+                          {department.nameMY}
+                          {isPrimary && departmentId === "ALL" && <span className="rounded bg-cobalt/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cobalt">Portfolio anda</span>}
+                        </span>
+                      }
                       action={
-                        <span className="text-[11px] text-slate-500">
-                          {activeOfficers} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak · {completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length} siap
+                        <span className="flex items-center gap-3 text-[11px] text-slate-500">
+                          <span>
+                            {activeOfficers} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak · {completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length} siap
+                          </span>
+                          {departmentId === "ALL" && !isPrimary && (
+                            <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50">
+                              {open ? "Kecilkan" : "Buka"}
+                            </button>
+                          )}
                         </span>
                       }
                     >
-                      <OrgChart
-                        nodes={deptNodes}
-                        positionsById={positionsById}
-                        appointmentsByNode={appointmentsByNode}
-                        countsFor={countsFor}
-                        onOpen={function (node) { setPosition(node); }}
-                        onAssign={function (node) {
-                          const appointment = appointmentsByNode[node.nodeId];
-                          setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: department.departmentId });
-                        }}
-                      />
+                      {open ? (
+                        <OrgChart
+                          nodes={deptNodes}
+                          positionsById={positionsById}
+                          appointmentsByNode={appointmentsByNode}
+                          countsFor={countsFor}
+                          onOpen={function (node) { setPosition(node); }}
+                          onAssign={function (node) {
+                            const appointment = appointmentsByNode[node.nodeId];
+                            setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: department.departmentId });
+                          }}
+                        />
+                      ) : (
+                        <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">
+                          Unit disembunyikan — tekan "Buka" untuk melihat carta {department.nameMY}.
+                        </p>
+                      )}
                     </Card>
                   );
                 })}
