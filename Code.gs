@@ -1710,6 +1710,11 @@ function checklistRows_(ss, taskId) {
     .sort(function(a, b) { return (Number(a.record.displayOrder) || 0) - (Number(b.record.displayOrder) || 0); });
 }
 
+function checklistReplace_(ss, row, record) {
+  ss.getSheetByName('OpTaskChecklists').getRange(row, 1, 1, CHECKLIST_HEADERS_.length)
+    .setValues([CHECKLIST_HEADERS_.map(function(h) { return record[h] === undefined ? '' : record[h]; })]);
+}
+
 function checklistView_(entry) {
   return {
     itemId: entry.record.itemId, text: entry.record.text,
@@ -1779,7 +1784,7 @@ function setChecklistItem(payload) {
     updated.doneAt = done ? now_() : '';
   }
   updated.updatedAt = now_();
-  orgReplace_(ss, 'OpTaskChecklists', target.row, updated);
+  checklistReplace_(ss, target.row, updated);
   writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_UPDATED', '', '', context.identity, { itemId: itemId, done: updated.done });
   return response_({ item: checklistView_({ record: updated }) });
 }
