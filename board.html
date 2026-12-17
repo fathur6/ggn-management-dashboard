@@ -495,7 +495,7 @@
               <Detail label="Projek taktikal" value={(projects || []).filter(function (p) { return p.id === task.relatedProjectId; }).map(function (p) { return p.title; })[0] || task.relatedProjectId || "—"} />
             </dl>
 
-            {canUpdate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
+            {task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
               <section className="mt-4 rounded-xl border border-slate-200 p-3">
                 <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
                 <div className="mt-2 flex items-center gap-3">
@@ -505,13 +505,19 @@
                 <div className="mt-3">
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
-                    <p className="text-[10px] text-slate-400">Pemberi &amp; penerima boleh sunting</p>
+                    <p className="text-[10px] text-slate-400">Semua pengguna boleh tambah &amp; tandakan</p>
                   </div>
-                  <ul className="mt-1.5 space-y-1">
+                  <div className="mt-1.5 flex items-center gap-2 px-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className="w-4">Siap</span>
+                    <span className="min-w-0 flex-1">Item</span>
+                    <span className="w-40 text-right">Dilengkapkan oleh</span>
+                    <span className="w-10" />
+                  </div>
+                  <ul className="mt-1 space-y-1">
                     {checklist.map(function (item) {
                       return (
                         <li key={item.itemId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
-                          <input type="checkbox" checked={item.done} disabled={checklistBusy}
+                          <input type="checkbox" className="w-4" checked={item.done} disabled={checklistBusy}
                             onChange={async function (e) {
                               setChecklistBusy(true);
                               try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, done: e.target.checked }); await onRefresh(); }
@@ -519,12 +525,15 @@
                               finally { setChecklistBusy(false); }
                             }} />
                           <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
+                          <span className="w-40 truncate text-right text-[10px] text-slate-500" title={item.doneByName || ""}>
+                            {item.done ? (item.doneByName || item.doneBy || "—") : "—"}
+                          </span>
                           <button type="button" disabled={checklistBusy} onClick={async function () {
                             setChecklistBusy(true);
                             try { await callServer("deleteChecklistItem", { taskId: task.taskId, itemId: item.itemId }); await onRefresh(); }
                             catch (err) { setError(friendlyError(err.message)); }
                             finally { setChecklistBusy(false); }
-                          }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                          }} className="w-10 text-[10px] font-bold text-rose-600">Padam</button>
                         </li>
                       );
                     })}
@@ -542,10 +551,12 @@
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
-                  {!task.assignment || !task.assignment.acknowledgedAt ? (
+                  {(task.isRecipient || role === "PPS_ADMIN") && (!task.assignment || !task.assignment.acknowledgedAt) ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
                   ) : null}
-                  <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  {(task.isRecipient || role === "PPS_ADMIN") ? (
+                    <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  ) : null}
                   {task.isIssuer || role === "PPS_ADMIN" ? (
                     <button disabled={busy} onClick={function () { const text = window.prompt("Sebab pembatalan:", ""); if (text) act(async function () { await callServer("cancelOperationalTask", task.taskId, text, task.version); }); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Batal tugasan</button>
                   ) : null}
@@ -641,6 +652,7 @@
         const [error, setError] = useState("");
         const [position, setPosition] = useState(null);
         const [detail, setDetail] = useState(null);
+        const [expandedDepts, setExpandedDepts] = useState(null);
         const [projects, setProjects] = useState([]);
 
         const load = async function () {
@@ -681,6 +693,24 @@
           });
           return map;
         }, [org]);
+
+        const primaryDeptId = useMemo(function () {
+          if (!org) return null;
+          const match = org.departments.filter(function (d) { return d.nameMY === org.me.department; })[0];
+          return match ? match.departmentId : ((org.departments[0] || {}).departmentId || null);
+        }, [org]);
+
+        const isDeptOpen = function (id) {
+          if (expandedDepts) return !!expandedDepts[id];
+          return id === primaryDeptId;
+        };
+        const toggleDept = function (id) {
+          setExpandedDepts(function (prev) {
+            const base = Object.assign({}, prev || (primaryDeptId ? { [primaryDeptId]: true } : {}));
+            base[id] = !base[id];
+            return base;
+          });
+        };
 
         const todayIso = isoToday();
         const activeAll = tasks.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
@@ -756,25 +786,45 @@
             <main className="mx-auto max-w-[1800px] space-y-5 px-6 py-5">
               {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
               {!org && <p className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Memuatkan struktur organisasi…</p>}
-              {org && org.departments.map(function (department) {
+              {org && org.departments.slice().sort(function (a, b) {
+                return (a.departmentId === primaryDeptId ? 0 : 1) - (b.departmentId === primaryDeptId ? 0 : 1) || Number(a.displayOrder) - Number(b.displayOrder);
+              }).map(function (department) {
                 const deptNodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
                 const deptAppointments = org.appointments.filter(function (appointment) { return appointment.departmentId === department.departmentId; });
                 const deptTasks = activeAll.filter(function (task) { return task.ownerDepartmentId === department.departmentId; });
+                const open = isDeptOpen(department.departmentId);
+                const isPrimary = department.departmentId === primaryDeptId;
+                const officers = deptAppointments.filter(function (a) { return a.displayName; }).length;
+                const overdue = deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length;
                 return (
                   <section key={department.departmentId} className="rounded-2xl border border-slate-200 bg-white p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm font-extrabold">{department.nameMY}</h2>
+                      <h2 className="flex items-center gap-2 text-sm font-extrabold">
+                        {department.nameMY}
+                        {isPrimary && <span className="rounded bg-cobalt/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cobalt">Portfolio anda</span>}
+                      </h2>
                       <span className="text-[11px] text-slate-500">
-                        {deptAppointments.filter(function (a) { return a.displayName; }).length} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak
+                        {officers} pegawai · {deptTasks.length} aktif · {overdue} tertunggak
                       </span>
+                      {!isPrimary && (
+                        <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
+                          {open ? "Kecilkan" : "Buka"}
+                        </button>
+                      )}
                     </div>
-                    <BoardChart
-                      nodes={deptNodes}
-                      positionsById={positionsById}
-                      appointmentsByNode={appointmentsByNode}
-                      countsFor={countsFor}
-                      onOpen={function (node) { setPosition(node); }}
-                    />
+                    {open ? (
+                      <BoardChart
+                        nodes={deptNodes}
+                        positionsById={positionsById}
+                        appointmentsByNode={appointmentsByNode}
+                        countsFor={countsFor}
+                        onOpen={function (node) { setPosition(node); }}
+                      />
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">
+                        Unit disembunyikan — tekan "Buka" untuk melihat carta {department.nameMY}.
+                      </p>
+                    )}
                   </section>
                 );
               })}

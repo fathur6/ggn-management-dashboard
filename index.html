@@ -3259,7 +3259,7 @@
               <Detail label="Projek taktikal" value={(projects || []).filter(function (p) { return p.id === task.relatedProjectId; }).map(function (p) { return p.title; })[0] || task.relatedProjectId || "—"} />
             </dl>
 
-            {canUpdate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
+            {task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
               <section className="mt-4 rounded-xl border border-slate-200 p-3">
                 <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
                 <div className="mt-2 flex items-center gap-3">
@@ -3269,13 +3269,19 @@
                 <div className="mt-3">
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
-                    <p className="text-[10px] text-slate-400">Pemberi &amp; penerima boleh sunting</p>
+                    <p className="text-[10px] text-slate-400">Semua pengguna boleh tambah &amp; tandakan</p>
                   </div>
-                  <ul className="mt-1.5 space-y-1">
+                  <div className="mt-1.5 flex items-center gap-2 px-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className="w-4">Siap</span>
+                    <span className="min-w-0 flex-1">Item</span>
+                    <span className="w-40 text-right">Dilengkapkan oleh</span>
+                    <span className="w-10" />
+                  </div>
+                  <ul className="mt-1 space-y-1">
                     {checklist.map(function (item) {
                       return (
                         <li key={item.itemId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
-                          <input type="checkbox" checked={item.done} disabled={checklistBusy}
+                          <input type="checkbox" className="w-4" checked={item.done} disabled={checklistBusy}
                             onChange={async function (e) {
                               setChecklistBusy(true);
                               try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, done: e.target.checked }); await onRefresh(); }
@@ -3283,12 +3289,15 @@
                               finally { setChecklistBusy(false); }
                             }} />
                           <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
+                          <span className="w-40 truncate text-right text-[10px] text-slate-500" title={item.doneByName || ""}>
+                            {item.done ? (item.doneByName || item.doneBy || "—") : "—"}
+                          </span>
                           <button type="button" disabled={checklistBusy} onClick={async function () {
                             setChecklistBusy(true);
                             try { await callServer("deleteChecklistItem", { taskId: task.taskId, itemId: item.itemId }); await onRefresh(); }
                             catch (err) { setError(friendlyError(err.message)); }
                             finally { setChecklistBusy(false); }
-                          }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                          }} className="w-10 text-[10px] font-bold text-rose-600">Padam</button>
                         </li>
                       );
                     })}
@@ -3306,10 +3315,12 @@
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
-                  {!task.assignment || !task.assignment.acknowledgedAt ? (
+                  {(task.isRecipient || role === "PPS_ADMIN") && (!task.assignment || !task.assignment.acknowledgedAt) ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
                   ) : null}
-                  <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  {(task.isRecipient || role === "PPS_ADMIN") ? (
+                    <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  ) : null}
                   {task.isIssuer || role === "PPS_ADMIN" ? (
                     <button disabled={busy} onClick={function () { const text = window.prompt("Sebab pembatalan:", ""); if (text) act(async function () { await callServer("cancelOperationalTask", task.taskId, text, task.version); }); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Batal tugasan</button>
                   ) : null}
