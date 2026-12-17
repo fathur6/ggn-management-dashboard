@@ -273,6 +273,14 @@ when the view is `org`.
 - The checklist now has three columns: checkbox · item · **who completed it**
   (`doneByName`, resolved from People on the server).
 
+## UI niceties (v27–v28)
+
+- Each task row in the position drawer (main app and board) shows a progress
+  bar with the percentage beside it.
+- The main dashboard top bar has a **Gelap / Cerah** theme toggle; the choice is
+  stored in `localStorage` (`ggn-theme`) and applied before first paint. Dark
+  styles override the main surfaces, text, borders, inputs and chips.
+
 ## Progress checklist
 
 The free-text progress note is replaced by a per-task checklist stored in
