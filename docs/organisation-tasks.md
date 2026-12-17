@@ -260,6 +260,19 @@ straight on the page after the Google sign-in redirect.
 Unknown values fall back to Ringkasan. The Organisasi module mounts automatically
 when the view is `org`.
 
+## Portfolio-first board and open collaboration
+
+- The board opens the department that matches the user's `People.department`
+  first, marked **Portfolio anda**; the other departments start collapsed with
+  a **Buka** toggle in their header.
+- Every active workspace member can now **read any task**, update progress and
+  add or tick checklist items (so colleagues can record that they helped).
+  Acknowledge and Complete stay with the accountable recipient (or PPS Admin),
+  Cancel with the issuer, Reopen with PPS Admin, and checklist deletion with the
+  item creator, issuer, recipient or admin.
+- The checklist now has three columns: checkbox · item · **who completed it**
+  (`doneByName`, resolved from People on the server).
+
 ## Progress checklist
 
 The free-text progress note is replaced by a per-task checklist stored in
