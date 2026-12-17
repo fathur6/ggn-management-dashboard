@@ -260,6 +260,24 @@ straight on the page after the Google sign-in redirect.
 Unknown values fall back to Ringkasan. The Organisasi module mounts automatically
 when the view is `org`.
 
+## Progress checklist
+
+The free-text progress note is replaced by a per-task checklist stored in
+`OpTaskChecklists` (sheet is created lazily, no migration required):
+
+- `addChecklistItem`, `setChecklistItem`, `deleteChecklistItem`, `getTaskChecklist`
+- Items are returned inside `getOperationalTaskDetail` (`checklist`).
+- Both the issuer and the recipient (plus PPS Admin / department lead) can add,
+  tick and delete items; every change is audited.
+- The board page uses the same drawer, so the checklist works there too.
+
+## Board capability
+
+`board.html` now opens the same full task drawer as the main app: issuer edit,
+progress, acknowledge, complete, cancel, reopen, checklist, attachments,
+comments and activity history. Only the entry point differs (chart first); the
+header keeps the two quick links.
+
 ## Issuer editing
 
 The issuer (or PPS Admin) can edit an issued instruction from the task drawer:
