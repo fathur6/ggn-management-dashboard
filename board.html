@@ -837,6 +837,7 @@
 
         const todayIso = isoToday();
         const activeAll = tasks.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+        const completedTasks = tasks.filter(function (task) { return task.status === "COMPLETED"; });
         const overdueAll = activeAll.filter(function (task) { return task.deadlineHealth === "OVERDUE"; });
         const todayAll = activeAll.filter(function (task) { return task.dueDate === todayIso; });
 
@@ -928,14 +929,30 @@
                         {department.nameMY}
                         {isPrimary && <span className="rounded bg-cobalt/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cobalt">Portfolio anda</span>}
                       </h2>
-                      <span className="text-[11px] text-slate-500">
-                        {officers} pegawai · {deptTasks.length} aktif · {overdue} tertunggak
-                      </span>
-                      {!isPrimary && (
-                        <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
-                          {open ? "Kecilkan" : "Buka"}
-                        </button>
-                      )}
+                      <div className="flex items-center gap-3">
+                        <div className="flex flex-col items-end gap-1">
+                          <span className="text-[11px] text-slate-500">
+                            {officers} pegawai · {deptTasks.length} aktif · {overdue} tertunggak
+                          </span>
+                          {(() => {
+                            const doneCount = completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length;
+                            const otherActive = Math.max(0, deptTasks.length - overdue);
+                            const total = Math.max(1, deptTasks.length + doneCount);
+                            return (
+                              <span className="flex h-1.5 w-56 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                                {overdue > 0 && <span style={{ width: (overdue / total) * 100 + "%", background: "#d93e5b" }} />}
+                                {otherActive > 0 && <span style={{ width: (otherActive / total) * 100 + "%", background: "#2856d7" }} />}
+                                {doneCount > 0 && <span style={{ width: (doneCount / total) * 100 + "%", background: "#16a679" }} />}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                        {!isPrimary && (
+                          <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
+                            {open ? "Kecilkan" : "Buka"}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {open ? (
                       <BoardChart

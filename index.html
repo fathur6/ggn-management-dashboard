@@ -2732,18 +2732,31 @@
                           {isPrimary && departmentId === "ALL" && <span className="rounded bg-cobalt/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cobalt">Portfolio anda</span>}
                         </span>
                       }
-                      action={
-                        <span className="flex items-center gap-3 text-[11px] text-slate-500">
-                          <span>
-                            {activeOfficers} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak · {completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length} siap
+                      action={(() => {
+                        const deptOverdue = deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length;
+                        const deptDone = completedTasks.filter(function (t) { return t.ownerDepartmentId === department.departmentId; }).length;
+                        const otherActive = Math.max(0, deptTasks.length - deptOverdue);
+                        const total = Math.max(1, deptTasks.length + deptDone);
+                        return (
+                          <span className="flex items-center gap-3 text-[11px] text-slate-500">
+                            <span className="flex flex-col items-end gap-1">
+                              <span>
+                                {activeOfficers} pegawai · {deptTasks.length} aktif · {deptOverdue} tertunggak · {deptDone} siap
+                              </span>
+                              <span className="flex h-1.5 w-56 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                                {deptOverdue > 0 && <span style={{ width: (deptOverdue / total) * 100 + "%", background: "#d93e5b" }} />}
+                                {otherActive > 0 && <span style={{ width: (otherActive / total) * 100 + "%", background: "#2856d7" }} />}
+                                {deptDone > 0 && <span style={{ width: (deptDone / total) * 100 + "%", background: "#16a679" }} />}
+                              </span>
+                            </span>
+                            {departmentId === "ALL" && !isPrimary && (
+                              <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50">
+                                {open ? "Kecilkan" : "Buka"}
+                              </button>
+                            )}
                           </span>
-                          {departmentId === "ALL" && !isPrimary && (
-                            <button onClick={function () { toggleDept(department.departmentId); }} className="rounded-lg border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50">
-                              {open ? "Kecilkan" : "Buka"}
-                            </button>
-                          )}
-                        </span>
-                      }
+                        );
+                      })()}
                     >
                       {open ? (
                         <OrgChart
