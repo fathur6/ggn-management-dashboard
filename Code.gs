@@ -2372,20 +2372,199 @@ function sendTaskDigest() {
   return response_({ sent: sent, users: Object.keys(byUser).length });
 }
 
+
+/* ------------------------------------------------------------------ *
+ * Rich daily digest — Sunday to Thursday, 08:30 Asia/Kuala_Lumpur
+ * ------------------------------------------------------------------ */
+
+function digestIsWorkday_() {
+  const day = Number(Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'u')); // 1=Mon .. 7=Sun
+  return (day >= 1 && day <= 4) || day === 7; // Mon-Thu and Sun
+}
+
+function digestDateKey_() {
+  return Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'yyyy-MM-dd');
+}
+
+function digestStatusLabel_(task) {
+  const labels = { PLANNING: 'Perancangan', ONGOING: 'Dalam Tindakan', SUBMITTED: 'Dihantar', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan' };
+  return labels[clean_(task.status)] || clean_(task.status);
+}
+
+function digestHealthLabel_(health) {
+  const labels = { ON_TRACK: 'Mengikut jadual', DUE_SOON: 'Hampir tamat', DUE_TODAY: 'Tamat hari ini', OVERDUE: 'TERTUNGGAK', NO_DEADLINE: 'Tiada tarikh' };
+  return labels[health] || health;
+}
+
+function digestRowStyle_(health) {
+  if (health === 'OVERDUE') return 'background:#fee2e2;';
+  if (health === 'DUE_TODAY' || health === 'DUE_SOON') return 'background:#fef3c7;';
+  return 'background:#ffffff;';
+}
+
+function escapeHtml_(value) {
+  return clean_(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function buildDigestTable_(rows, includeRecipient) {
+  const th = 'padding:8px 10px;text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;';
+  const head = '<tr style="background:#15223a;color:#ffffff;">'
+    + '<th style="' + th + '">Tugasan</th>'
+    + (includeRecipient ? '<th style="' + th + '">Penerima</th>' : '')
+    + '<th style="' + th + '">Tarikh akhir</th>'
+    + '<th style="' + th + '">Status</th>'
+    + '<th style="' + th + '">Kemajuan</th>'
+    + '<th style="' + th + '">Kesihatan</th></tr>';
+  const body = rows.map(function(task) {
+    const style = digestRowStyle_(task.deadlineHealth);
+    const overdue = task.deadlineHealth === 'OVERDUE';
+    const healthColor = overdue ? '#b91c1c' : (task.deadlineHealth === 'DUE_SOON' || task.deadlineHealth === 'DUE_TODAY' ? '#92400e' : '#1d4ed8');
+    return '<tr style="' + style + 'border-bottom:1px solid #e2e8f0;">'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + escapeHtml_(task.title) + '</strong><br><span style="color:#64748b;font-size:11px;">' + escapeHtml_(task.taskCode || '') + '</span></td>'
+      + (includeRecipient ? '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(task.assignment ? task.assignment.recipientName : '') + '</td>' : '')
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;' + (overdue ? 'color:#b91c1c;font-weight:700;' : '') + '">' + escapeHtml_(task.dueDate || '—') + (task.dueTime ? ' ' + escapeHtml_(task.dueTime) : '') + '</td>'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(digestStatusLabel_(task)) + '</td>'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + task.progress + '%</strong></td>'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong style="color:' + healthColor + ';">' + escapeHtml_(digestHealthLabel_(task.deadlineHealth)) + '</strong></td>'
+      + '</tr>';
+  }).join('');
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:6px;">'
+    + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+}
+
+function buildDigestHtml_(name, intro, sections, footerNote) {
+  const dateLabel = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'EEEE, d MMMM yyyy');
+  const blocks = sections.filter(function(section) { return section.tasks && section.tasks.length; }).map(function(section) {
+    return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(section.title)
+      + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + section.tasks.length + ')</span></h3>'
+      + buildDigestTable_(section.tasks, section.includeRecipient);
+  }).join('');
+  return '<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;background:#f5f7fb;padding:24px;">'
+    + '<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:24px;">'
+    + '<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#2856d7;">PPS GGN · Digest Harian</p>'
+    + '<h1 style="margin:6px 0 4px;font-size:20px;color:#15223a;">Ringkasan Tugasan Operasi</h1>'
+    + '<p style="margin:0 0 16px;color:#64748b;font-size:12px;">' + escapeHtml_(dateLabel) + '</p>'
+    + '<p style="margin:0 0 6px;font-size:14px;color:#15223a;">Hai <strong>' + escapeHtml_(name) + '</strong>,</p>'
+    + '<p style="margin:0;font-size:13px;color:#334155;">' + escapeHtml_(intro) + '</p>'
+    + blocks
+    + (footerNote ? '<p style="margin:18px 0 0;font-size:11px;color:#64748b;">' + escapeHtml_(footerNote) + '</p>' : '')
+    + '<p style="margin:16px 0 0;font-size:11px;color:#94a3b8;">Dihasilkan automatik oleh Papan Organisasi &amp; Tugasan PPS GGN</p>'
+    + '</div></div>';
+}
+
+function digestHtmlToText_(html) {
+  return clean_(html).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ').replace(/\n\s*/g, '\n').trim();
+}
+
+/**
+ * Sends one rich e-mail per recipient (active + overdue tasks) and one
+ * rich e-mail per issuer listing their overdue instructions.
+ * Runs Sunday-Thursday only; force=true bypasses the day check.
+ */
+function sendDailyTaskDigest(force) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  if (!force && !digestIsWorkday_()) return response_({ skipped: true, reason: 'Bukan hari kerja (Ahad-Khamis sahaja).' });
+  if (!notificationsEmailEnabled_()) return response_({ skipped: true, reason: 'NOTIFY_EMAIL bukan "on".' });
+  const todayKey = digestDateKey_();
+  const props = PropertiesService.getScriptProperties();
+  if (!force && clean_(props.getProperty('LAST_DIGEST_DATE')) === todayKey) {
+    return response_({ skipped: true, reason: 'Digest sudah dihantar hari ini.' });
+  }
+
+  const tasks = loadOperationalTasks_(ss).filter(function(task) {
+    return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED';
+  });
+  const names = peopleNameMap_(ss);
+  const byRecipient = {};
+  const byIssuer = {};
+  tasks.forEach(function(task) {
+    const view = taskView_(task, { email: 'digest@local' }, {});
+    const recipient = view.assignment ? view.assignment.recipientUserId : '';
+    if (recipient) {
+      if (!byRecipient[recipient]) byRecipient[recipient] = [];
+      byRecipient[recipient].push(view);
+    }
+    if (view.deadlineHealth === 'OVERDUE' && view.issuerUserId && view.issuerUserId !== recipient) {
+      if (!byIssuer[view.issuerUserId]) byIssuer[view.issuerUserId] = [];
+      byIssuer[view.issuerUserId].push(view);
+    }
+  });
+
+  let recipientMails = 0, issuerMails = 0;
+  Object.keys(byRecipient).forEach(function(email) {
+    const mine = byRecipient[email];
+    const active = mine.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; })
+      .sort(function(a, b) { return String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')); });
+    const overdue = mine.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; })
+      .sort(function(a, b) { return String(a.dueDate || '').localeCompare(String(b.dueDate || '')); });
+    const sections = [];
+    if (overdue.length) sections.push({ title: 'Tertunggak', tasks: overdue, includeRecipient: false });
+    if (active.length) sections.push({ title: 'Aktif', tasks: active, includeRecipient: false });
+    if (!sections.length) return;
+    const html = buildDigestHtml_(names[email] || email,
+      'Berikut ialah ' + mine.length + ' tugasan anda yang belum selesai' + (overdue.length ? ' termasuk ' + overdue.length + ' yang sudah tertunggak.' : '.'),
+      sections, 'Sila kemas kini kemajuan dan senarai semak dalam aplikasi.');
+    try {
+      MailApp.sendEmail({ to: email, subject: '[GGN] Ringkasan Tugasan Harian · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+      recipientMails += 1;
+    } catch (error) {
+      writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
+    }
+  });
+
+  Object.keys(byIssuer).forEach(function(email) {
+    const mine = byIssuer[email];
+    const html = buildDigestHtml_(names[email] || email,
+      'Berikut ialah ' + mine.length + ' arahan yang anda keluarkan dan kini tertunggak.',
+      [{ title: 'Arahan tertunggak', tasks: mine, includeRecipient: true }],
+      'Sila hubungi penerima atau kemas kini arahan dalam aplikasi.');
+    try {
+      MailApp.sendEmail({ to: email, subject: '[GGN] Arahan Tertunggak Anda · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+      issuerMails += 1;
+    } catch (error) {
+      writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
+    }
+  });
+
+  props.setProperty('LAST_DIGEST_DATE', todayKey);
+  writeAudit_(ss, 'Digest', todayKey, 'SENT', '', '', context.identity, { recipientMails: recipientMails, issuerMails: issuerMails, tasks: tasks.length });
+  return response_({ recipientMails: recipientMails, issuerMails: issuerMails, tasks: tasks.length, date: todayKey });
+}
+
+/** Admin preview: returns the HTML that would be e-mailed to the first recipient. */
+function previewDailyTaskDigest() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat pratonton.');
+  const ss = context.ss;
+  const tasks = loadOperationalTasks_(ss).filter(function(task) { return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED'; });
+  const view = tasks.map(function(task) { return taskView_(task, { email: 'digest@local' }, {}); });
+  const overdue = view.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
+  const active = view.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
+  return response_({ html: buildDigestHtml_('Pratonton', 'Pratonton digest harian.', [
+    { title: 'Tertunggak', tasks: overdue.slice(0, 5), includeRecipient: false },
+    { title: 'Aktif', tasks: active.slice(0, 5), includeRecipient: false }
+  ], 'Pratonton sahaja - tiada emel dihantar.') });
+}
+
+/** Installs (once) the daily digest trigger at 08:30 Asia/Kuala_Lumpur, Sunday-Thursday. */
+function installTaskDigestTrigger() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
+  const existing = ScriptApp.getProjectTriggers().filter(function(trigger) {
+    return trigger.getHandlerFunction() === 'sendDailyTaskDigest' || trigger.getHandlerFunction() === 'sendTaskDigest';
+  });
+  if (existing.length) return response_({ installed: false, message: 'Trigger sudah wujud.' });
+  ScriptApp.newTrigger('sendDailyTaskDigest').timeBased().atHour(8).nearMinute(30).everyDays(1).inTimezone('Asia/Kuala_Lumpur').create();
+  return response_({ installed: true });
+}
+
 function HEALTH_LABEL_FOR_DIGEST_(health) {
   const labels = { ON_TRACK: 'mengikut jadual', DUE_SOON: 'hampir tamat', DUE_TODAY: 'tamat hari ini', OVERDUE: 'lewat', NO_DEADLINE: 'tiada tarikh' };
   return labels[health] || health;
 }
 
-/** Installs (once) the daily digest trigger at 08:00 Asia/Kuala_Lumpur. */
-function installTaskDigestTrigger() {
-  const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
-  const existing = ScriptApp.getProjectTriggers().filter(function(trigger) { return trigger.getHandlerFunction() === 'sendTaskDigest'; });
-  if (existing.length) return response_({ installed: false, message: 'Trigger sudah wujud.' });
-  ScriptApp.newTrigger('sendTaskDigest').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Kuala_Lumpur').create();
-  return response_({ installed: true });
-}
 
 /* ------------------------------------------------------------------ *
  * Chart node administration (parent, order, add, remove)
