@@ -223,6 +223,21 @@ Restricted to PPS Admin and refused for any task that is not cancelled, so live
 work cannot be lost. Used once to remove the attachment test task on
 2026-12-13.
 
+## Morning board (board.html)
+
+`board.html` is a separate, read-only screen for the office wall: organisation
+chart only (no sidebar, no tabs), a live clock, three headline counters
+(aktif / hari ini / tertunggak), a "hari ini" chip on cards with tasks due
+today, auto refresh every 3 minutes, and a position drawer that lists that
+officer's tasks. Clicking a task shows its details read-only.
+
+It calls the same backend as the main app (`getOrganisationBootstrap`,
+`getOperationalTasks`, `getOperationalTaskDetail`), so data is identical;
+`index.html` is untouched. `doGet` serves it when `?board=1` is present and the
+domain gate still applies:
+
+`.../exec?board=1`
+
 ## Direct links (deep links)
 
 `doGet` accepts `?view=` and the client starts on that view, so a bookmark lands
