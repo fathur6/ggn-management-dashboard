@@ -288,6 +288,12 @@ quick links to the main app and the PPS portal.
 - The checklist now has three columns: checkbox · item · **who completed it**
   (`doneByName`, resolved from People on the server).
 
+## Department header bar (v30)
+
+Every department header in both the board and the main Organisasi tab carries a
+compact stacked bar under its summary line: **red** = tertunggak, **blue** =
+other active tasks, **green** = siap, proportional to the department total.
+
 ## UI niceties (v27–v28)
 
 - Each task row in the position drawer (main app and board) shows a progress
