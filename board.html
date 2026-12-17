@@ -30,7 +30,7 @@
   <body>
     <div id="pps-board-root"></div>
     <script type="text/babel" data-presets="react">
-      const { useEffect, useMemo, useState } = React;
+      const { useEffect, useMemo, useRef, useState } = React;
 
       const STATUS_LABEL = { PLANNING: "Perancangan", ONGOING: "Dalam Tindakan", COMPLETED: "Selesai" };
       const STATUS_STYLE = { PLANNING: "bg-slate-100 text-slate-600", ONGOING: "bg-blue-50 text-blue-700", COMPLETED: "bg-emerald-50 text-emerald-700" };
@@ -60,6 +60,51 @@
       function isoToday() {
         return new Date().toISOString().slice(0, 10);
       }
+
+      function safeDate(year, month, day) {
+        const date = new Date(year, month, day);
+        return isNaN(date.getTime()) ? null : date;
+      }
+
+      function parseDate(value) {
+        if (!value) return null;
+        if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+        const text = String(value).trim();
+        if (!text) return null;
+
+        let match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (match) return safeDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+
+        match = text.match(/^(\d{1,2})[-\s/]([A-Za-z]{3,}|\d{1,2})[-\s/](\d{2,4})/);
+        if (match) {
+          const year = String(match[3]).length === 2 ? 2000 + Number(match[3]) : Number(match[3]);
+          const month = MONTHS[String(match[2]).slice(0, 3).toLowerCase()];
+          if (month !== undefined) return safeDate(year, month, Number(match[1]));
+          if (!isNaN(Number(match[2]))) return safeDate(year, Number(match[2]) - 1, Number(match[1]));
+        }
+
+        match = text.match(/^[A-Za-z]{3,9},?\s+([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/);
+        if (match) {
+          const month = MONTHS[String(match[1]).slice(0, 3).toLowerCase()];
+          if (month !== undefined) return safeDate(Number(match[3]), month, Number(match[2]));
+        }
+
+        const parsed = new Date(text);
+        return isNaN(parsed.getTime()) ? null : parsed;
+      }
+
+      function monthLabel(date) {
+        if (!date) return "";
+        return date.toLocaleDateString("ms-MY", { day: "2-digit", month: "short", year: "numeric" });
+      }
+
+      function isoValue(date) {
+        if (!date) return "";
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return date.getFullYear() + "-" + month + "-" + day;
+      }
+
 
       function layoutOrgChart(nodes, positionsById, appointmentsByNode) {
         const CARD_W = 228;
@@ -92,6 +137,12 @@
         return { all: all, width: Math.max(cursor, CARD_W), height: (maxDepth + 1) * ROW_H, CARD_W: CARD_W, CARD_H: CARD_H, ROW_H: ROW_H };
       }
 
+      function OrgChip({ status }) {
+        return <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (STATUS_STYLE[status] || "bg-slate-100 text-slate-600")}>{STATUS_LABEL[status] || status}</span>;
+      }
+      function HealthChip({ health }) {
+        return <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (HEALTH_STYLE[health] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[health] || health}</span>;
+      }
       function BoardChart({ nodes, positionsById, appointmentsByNode, countsFor, onOpen }) {
         const layout = useMemo(function () { return layoutOrgChart(nodes, positionsById, appointmentsByNode); }, [nodes, positionsById, appointmentsByNode]);
         if (!layout.all.length) return <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">Tiada jawatan dalam carta untuk jabatan ini.</p>;
@@ -220,42 +271,368 @@
         );
       }
 
-      function BoardTaskDetail({ detail, onClose }) {
-        const task = detail.task;
-        useEffect(function () {
-          const onKey = function (event) { if (event.key === "Escape") onClose(); };
+
+      function friendlyError(message) {
+        const text = String(message || "");
+        if (/do(es)? not have permission|you need permission|permission to access|access denied|not authorised|not authorized/i.test(text)) {
+          return "Ruang kerja tidak dapat membaca spreadsheet database. Biasanya akaun deployer kehilangan akses Editor pada fail itu — hubungi PPS Admin, kemudian muat semula.";
+        }
+        if (/Spreadsheet.*not found|Cannot open spreadsheet/i.test(text)) {
+          return "Spreadsheet database tidak dapat dibuka. Semak nilai Script Property SPREADSHEET_ID (Apps Script → Project Settings).";
+        }
+        if (/permission to call DriveApp|Authorization is required|you do not have permission|needs authorization|requires authorization/i.test(text)) {
+          return "Ciri lampiran memerlukan kebenaran Google Drive. PPS Admin perlu buka editor Apps Script dan jalankan mana-mana fungsi sekali untuk memberi kebenaran, kemudian cuba lagi.";
+        }
+        if (/Script function not found/i.test(text)) {
+          return "Fungsi pelayan tidak dijumpai. Pastikan versi terbaharu telah di-deploy (clasp push) dan muat semula halaman.";
+        }
+        return text || "Ralat tidak dijangka. Sila cuba lagi.";
+      }
+
+      const PRIORITY_LABEL = { LOW: "Rendah", NORMAL: "Biasa", HIGH: "Tinggi", URGENT: "Segera" };
+
+      function Progress({ value, tone }) {
+        const colour = tone === "mint" ? "#16a679" : tone === "rose" ? "#d93e5b" : tone === "amber" ? "#d98d13" : "#2856d7";
+        return (
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={value} aria-valuemin="0" aria-valuemax="100">
+            <span className="block h-full rounded-full" style={{ width: Math.max(2, Math.min(100, value)) + "%", background: colour }} />
+          </div>
+        );
+      }
+
+      function Detail({ label, value }) {
+        return (
+          <div>
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</dt>
+            <dd className="mt-0.5 break-words text-sm font-semibold text-slate-700">{value || "—"}</dd>
+          </div>
+        );
+      }
+
+      function Field({ label, required, children }) {
+        return (
+          <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+            <span>{label}{required && <span className="text-rose"> *</span>}</span>
+            <div className="mt-1">{children}</div>
+          </label>
+        );
+      }
+
+      function Drawer({ title, onClose, children }) {
+        const panelRef = useRef(null);
+        useEffect(() => {
+          const previous = document.activeElement;
+          if (panelRef.current) panelRef.current.focus();
+          const onKey = (event) => { if (event.key === "Escape") onClose(); };
           window.addEventListener("keydown", onKey);
-          return function () { window.removeEventListener("keydown", onKey); };
+          return () => {
+            window.removeEventListener("keydown", onKey);
+            if (previous && typeof previous.focus === "function") previous.focus();
+          };
         }, [onClose]);
         return (
-          <div className="fixed inset-0 z-50 flex bg-ink/40" role="dialog" aria-modal="true" aria-label="Butiran tugasan">
+          <div className="fixed inset-0 z-40 flex bg-ink/30" role="dialog" aria-modal="true" aria-label={title}>
             <div className="flex-1" onClick={onClose} aria-hidden="true" />
-            <aside className="h-full w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl scroll-thin">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-mono text-[10px] text-slate-400">{task.taskCode}</p>
-                  <h2 className="mt-1 text-lg font-extrabold leading-snug">{task.title}</h2>
-                </div>
-                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">Tutup</button>
+            <aside ref={panelRef} tabIndex={-1} className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl scroll-thin sm:p-6">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{title}</p>
+                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (STATUS_STYLE[task.status] || "bg-slate-100 text-slate-600")}>{STATUS_LABEL[task.status] || task.status}</span>
-                <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (HEALTH_STYLE[task.deadlineHealth] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[task.deadlineHealth] || task.deadlineHealth}</span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{task.progress}%</span>
-              </div>
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Dikeluarkan oleh</dt><dd className="font-semibold">{task.issuerName}</dd><dd className="text-[11px] text-slate-500">{task.issuerPosition}</dd></div>
-                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ditugaskan kepada</dt><dd className="font-semibold">{task.assignment ? task.assignment.recipientName : "—"}</dd><dd className="text-[11px] text-slate-500">{task.assignment ? task.assignment.recipientPosition : ""}</dd></div>
-                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tarikh akhir</dt><dd className="font-semibold">{(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")}</dd></div>
-                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Akaun diakui</dt><dd className="font-semibold">{task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"}</dd></div>
-              </dl>
-              <p className="mt-4 text-[11px] text-slate-400">Paparan papan adalah baca sahaja. Untuk tindakan, buka aplikasi penuh.</p>
+              {children}
             </aside>
           </div>
         );
       }
 
+      function OrgTaskDrawer({ detail, projects, role, onClose, onRefresh }) {
+        const task = detail.task;
+        const [progress, setProgress] = useState(task.progress);
+        const [note, setNote] = useState("");
+        const [comment, setComment] = useState("");
+        const [busy, setBusy] = useState(false);
+        const [error, setError] = useState("");
+        const [reason, setReason] = useState("");
+        const [attachments, setAttachments] = useState([]);
+        const [uploading, setUploading] = useState(false);
+        const [editing, setEditing] = useState(null);
+        const [savingEdit, setSavingEdit] = useState(false);
+        const [newItem, setNewItem] = useState("");
+        const [checklistBusy, setChecklistBusy] = useState(false);
+
+        const loadAttachments = async function () {
+          try {
+            const result = await callServer("getTaskAttachments", task.taskId);
+            setAttachments(result.attachments || []);
+          } catch (err) { /* Drive may not be authorised yet */ }
+        };
+        useEffect(function () { loadAttachments(); }, [task.taskId]);
+
+        const uploadFile = function (event) {
+          const file = event.target.files && event.target.files[0];
+          if (!file) return;
+          if (file.size > 6 * 1024 * 1024) { setError("Saiz fail melebihi 6 MB."); return; }
+          setUploading(true); setError("");
+          const reader = new FileReader();
+          reader.onload = async function () {
+            try {
+              const base64 = String(reader.result).split(",")[1];
+              await callServer("uploadTaskAttachment", { taskId: task.taskId, fileName: file.name, mimeType: file.type, dataBase64: base64 });
+              await loadAttachments();
+            } catch (err) { setError(friendlyError(err.message)); }
+            finally { setUploading(false); event.target.value = ""; }
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const removeAttachment = async function (fileId) {
+          setUploading(true);
+          try { await callServer("deleteTaskAttachment", task.taskId, fileId); await loadAttachments(); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setUploading(false); }
+        };
+
+        const act = async function (fn) {
+          setBusy(true); setError("");
+          try { await fn(); await onRefresh(); }
+          catch (err) { setError(friendlyError(err.message)); }
+          finally { setBusy(false); }
+        };
+
+        const canUpdate = task.isRecipient || role === "PPS_ADMIN";
+        const checklist = detail.checklist || [];
+
+        return (
+          <Drawer title={task.taskCode} onClose={onClose}>
+            <div className="flex flex-wrap items-center gap-2">
+              <OrgChip status={task.status} />
+              <HealthChip health={task.deadlineHealth} />
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{PRIORITY_LABEL[task.priority] || task.priority}</span>
+              {(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && !editing && (
+                <button
+                  onClick={function () {
+                    setEditing({
+                      title: task.title, description: task.description, priority: task.priority,
+                      dueDate: task.dueDate || "", dueTime: task.dueTime || "",
+                      relatedProjectId: task.relatedProjectId || "",
+                    });
+                  }}
+                  className="ml-auto rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-bold text-slate-700"
+                >
+                  Sunting arahan
+                </button>
+              )}
+            </div>
+            {editing ? (
+              <form
+                className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3"
+                onSubmit={async function (event) {
+                  event.preventDefault();
+                  setSavingEdit(true); setError("");
+                  try {
+                    await callServer("updateOperationalTask", {
+                      taskId: task.taskId, version: Number(task.version),
+                      title: editing.title, description: editing.description, priority: editing.priority,
+                      dueDate: editing.dueDate, dueTime: editing.dueTime, relatedProjectId: editing.relatedProjectId,
+                    });
+                    setEditing(null);
+                    await onRefresh();
+                  } catch (err) { setError(friendlyError(err.message)); }
+                  finally { setSavingEdit(false); }
+                }}
+              >
+                <Field label="Tajuk arahan" required><input value={editing.title} onChange={function (e) { setEditing(Object.assign({}, editing, { title: e.target.value })); }} className="field" required /></Field>
+                <Field label="Arahan / keterangan" required><textarea rows="4" value={editing.description} onChange={function (e) { setEditing(Object.assign({}, editing, { description: e.target.value })); }} className="field" required /></Field>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="Keutamaan">
+                    <select value={editing.priority} onChange={function (e) { setEditing(Object.assign({}, editing, { priority: e.target.value })); }} className="field">
+                      {Object.keys(PRIORITY_LABEL).map(function (key) { return <option key={key} value={key}>{PRIORITY_LABEL[key]}</option>; })}
+                    </select>
+                  </Field>
+                  <Field label="Tarikh akhir" required><input type="date" value={editing.dueDate} onChange={function (e) { setEditing(Object.assign({}, editing, { dueDate: e.target.value })); }} className="field" required /></Field>
+                  <Field label="Masa"><input type="time" value={editing.dueTime} onChange={function (e) { setEditing(Object.assign({}, editing, { dueTime: e.target.value })); }} className="field" /></Field>
+                </div>
+                <Field label="Projek taktikal berkaitan">
+                  <select value={editing.relatedProjectId} onChange={function (e) { setEditing(Object.assign({}, editing, { relatedProjectId: e.target.value })); }} className="field">
+                    <option value="">— tiada kaitan —</option>
+                    {(projects || []).map(function (project) { return <option key={project.id} value={project.id}>{project.title}</option>; })}
+                    {task.relatedProjectId && !(projects || []).some(function (p) { return p.id === task.relatedProjectId; }) && (
+                      <option value={task.relatedProjectId}>{task.relatedProjectId}</option>
+                    )}
+                  </select>
+                </Field>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                  <button disabled={savingEdit} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingEdit ? "Menyimpan..." : "Simpan suntingan"}</button>
+                </div>
+                <p className="text-[10px] text-slate-500">Penerima akan dimaklumkan dan perubahan direkod dalam sejarah aktiviti.</p>
+              </form>
+            ) : (
+              <>
+                <h2 className="mt-2 text-xl font-extrabold leading-snug">{task.title}</h2>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
+              </>
+            )}
+
+            <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-slate-50 p-3 text-center">
+              <div>
+                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Dikeluarkan oleh</p>
+                <p className="text-xs font-bold">{task.issuerName}</p>
+                <p className="text-[10px] text-slate-500">{task.issuerPosition}</p>
+              </div>
+              <span className="text-slate-400">→</span>
+              <div>
+                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Ditugaskan kepada</p>
+                <p className="text-xs font-bold">{task.assignment ? task.assignment.recipientName : "—"}</p>
+                <p className="text-[10px] text-slate-500">{task.assignment ? task.assignment.recipientPosition : ""}</p>
+              </div>
+            </div>
+
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <Detail label="Tarikh arahan" value={monthLabel(parseDate(task.issuedAt))} />
+              <Detail label="Tarikh akhir" value={(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")} />
+              <Detail label="Kemajuan" value={task.progress + "%"} />
+              <Detail label="Akaun diakui" value={task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"} />
+              <Detail label="Projek taktikal" value={(projects || []).filter(function (p) { return p.id === task.relatedProjectId; }).map(function (p) { return p.title; })[0] || task.relatedProjectId || "—"} />
+            </dl>
+
+            {canUpdate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
+              <section className="mt-4 rounded-xl border border-slate-200 p-3">
+                <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
+                <div className="mt-2 flex items-center gap-3">
+                  <input type="range" min="0" max="99" value={progress} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
+                  <span className="w-10 text-right font-mono text-xs font-bold">{progress}%</span>
+                </div>
+                <div className="mt-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
+                    <p className="text-[10px] text-slate-400">Pemberi &amp; penerima boleh sunting</p>
+                  </div>
+                  <ul className="mt-1.5 space-y-1">
+                    {checklist.map(function (item) {
+                      return (
+                        <li key={item.itemId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                          <input type="checkbox" checked={item.done} disabled={checklistBusy}
+                            onChange={async function (e) {
+                              setChecklistBusy(true);
+                              try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, done: e.target.checked }); await onRefresh(); }
+                              catch (err) { setError(friendlyError(err.message)); }
+                              finally { setChecklistBusy(false); }
+                            }} />
+                          <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
+                          <button type="button" disabled={checklistBusy} onClick={async function () {
+                            setChecklistBusy(true);
+                            try { await callServer("deleteChecklistItem", { taskId: task.taskId, itemId: item.itemId }); await onRefresh(); }
+                            catch (err) { setError(friendlyError(err.message)); }
+                            finally { setChecklistBusy(false); }
+                          }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                        </li>
+                      );
+                    })}
+                    {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-2 text-center text-[11px] text-slate-400">Belum ada item checklist.</li>}
+                  </ul>
+                  <div className="mt-1.5 flex gap-2">
+                    <input value={newItem} onChange={function (e) { setNewItem(e.target.value); }} placeholder="Tambah item checklist" className="field" />
+                    <button type="button" disabled={checklistBusy || !newItem.trim()} onClick={async function () {
+                      setChecklistBusy(true);
+                      try { await callServer("addChecklistItem", { taskId: task.taskId, text: newItem.trim() }); setNewItem(""); await onRefresh(); }
+                      catch (err) { setError(friendlyError(err.message)); }
+                      finally { setChecklistBusy(false); }
+                    }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tambah</button>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
+                  {!task.assignment || !task.assignment.acknowledgedAt ? (
+                    <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
+                  ) : null}
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
+                  {task.isIssuer || role === "PPS_ADMIN" ? (
+                    <button disabled={busy} onClick={function () { const text = window.prompt("Sebab pembatalan:", ""); if (text) act(async function () { await callServer("cancelOperationalTask", task.taskId, text, task.version); }); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Batal tugasan</button>
+                  ) : null}
+                </div>
+              </section>
+            )}
+
+            {role === "PPS_ADMIN" && task.status === "COMPLETED" && (
+              <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <h3 className="text-sm font-bold text-amber-900">Buka semula tugasan</h3>
+                <input value={reason} onChange={function (e) { setReason(e.target.value); }} placeholder="Sebab membuka semula" className="field mt-2" />
+                <button disabled={busy || !reason.trim()} onClick={function () { act(async function () { await callServer("reopenOperationalTask", task.taskId, reason, task.version); setReason(""); }); }} className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Buka semula</button>
+              </section>
+            )}
+
+            <section className="mt-4 rounded-xl border border-slate-200 p-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold">Lampiran ({attachments.length})</h3>
+                <label className={"cursor-pointer rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white " + (uploading ? "opacity-50" : "")}>
+                  {uploading ? "Memuat naik..." : "+ Lampiran"}
+                  <input type="file" className="hidden" onChange={uploadFile} disabled={uploading} />
+                </label>
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {attachments.map(function (item) {
+                  return (
+                    <li key={item.fileId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[11px] font-bold text-cobalt underline">{item.fileName}</a>
+                      <span className="text-[10px] text-slate-500">{Math.max(1, Math.round(Number(item.size || 0) / 1024))} KB</span>
+                      {(task.isIssuer || role === "PPS_ADMIN") && (
+                        <button onClick={function () { removeAttachment(item.fileId); }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                      )}
+                    </li>
+                  );
+                })}
+                {!attachments.length && <li className="text-[11px] text-slate-400">Belum ada lampiran. Fail akan dikongsi dengan pemberi arahan, penerima dan pps@unisza.edu.my.</li>}
+              </ul>
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-bold">Perbincangan ({detail.comments.length})</h3>
+              <ul className="mt-2 space-y-2">
+                {detail.comments.map(function (item) {
+                  return (
+                    <li key={item.commentId} className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-[11px] font-bold">{item.authorName} <span className="font-normal text-slate-500">· {item.authorPosition}</span></p>
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.message}</p>
+                      <p className="mt-1 text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString("ms-MY")}</p>
+                    </li>
+                  );
+                })}
+                {!detail.comments.length && <li className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-400">Belum ada komen.</li>}
+              </ul>
+              <div className="mt-2 flex gap-2">
+                <input value={comment} onChange={function (e) { setComment(e.target.value); }} placeholder="Tulis komen atau soalan" className="field" />
+                <button disabled={busy || !comment.trim()} onClick={function () { act(async function () { await callServer("addOperationalTaskComment", task.taskId, comment); setComment(""); }); }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Hantar</button>
+              </div>
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-bold">Sejarah aktiviti</h3>
+              <ul className="mt-2 space-y-2">
+                {detail.history.slice().reverse().map(function (entry) {
+                  return (
+                    <li key={entry.historyId} className="flex gap-2 text-[11px] text-slate-600">
+                      <span className="mt-1 h-1.5 w-1.5 flex-none rounded-full bg-slate-300" />
+                      <span>
+                        <strong className="text-slate-800">{STATUS_LABEL[entry.newStatus] || entry.newStatus}</strong>
+                        {" · "}{entry.previousProgress}% → {entry.newProgress}%
+                        {entry.updateNote ? " · " + entry.updateNote : ""}
+                        <span className="block text-[10px] text-slate-400">{new Date(entry.updatedAt).toLocaleString("ms-MY")} · {entry.updatedBy}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+                {!detail.history.length && <li className="text-[11px] text-slate-400">Tiada sejarah.</li>}
+              </ul>
+            </section>
+
+            {error && <p className="mt-3 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
+          </Drawer>
+        );
+      }
+
+      /* ------------------------------------------------------------------ *
+       * Primitives
+       * ------------------------------------------------------------------ */
       function Board() {
         const [org, setOrg] = useState(null);
         const [tasks, setTasks] = useState([]);
@@ -264,11 +641,13 @@
         const [error, setError] = useState("");
         const [position, setPosition] = useState(null);
         const [detail, setDetail] = useState(null);
+        const [projects, setProjects] = useState([]);
 
         const load = async function () {
           try {
             const bootstrap = await callServer("getOrganisationBootstrap");
             const list = await callServer("getOperationalTasks", { includeCompleted: true });
+            try { const options = await callServer("getProjectOptions"); setProjects(options.projects || []); } catch (e) {}
             setOrg(bootstrap);
             setTasks(list.tasks || []);
             setUpdatedAt(new Date());
@@ -413,7 +792,18 @@
                 onOpenTask={openTask}
               />
             )}
-            {detail && <BoardTaskDetail detail={detail} onClose={function () { setDetail(null); }} />}
+            {detail && (
+              <OrgTaskDrawer
+                detail={detail}
+                projects={projects}
+                role={(org && org.me && org.me.role) || "STAFF"}
+                onClose={function () { setDetail(null); }}
+                onRefresh={async function () {
+                  await load();
+                  try { setDetail(await callServer("getOperationalTaskDetail", detail.task.taskId)); } catch (e) {}
+                }}
+              />
+            )}
           </div>
         );
       }

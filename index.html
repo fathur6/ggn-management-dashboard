@@ -3120,6 +3120,8 @@
         const [uploading, setUploading] = useState(false);
         const [editing, setEditing] = useState(null);
         const [savingEdit, setSavingEdit] = useState(false);
+        const [newItem, setNewItem] = useState("");
+        const [checklistBusy, setChecklistBusy] = useState(false);
 
         const loadAttachments = async function () {
           try {
@@ -3161,6 +3163,7 @@
         };
 
         const canUpdate = task.isRecipient || role === "PPS_ADMIN";
+        const checklist = detail.checklist || [];
 
         return (
           <Drawer title={task.taskCode} onClose={onClose}>
@@ -3263,9 +3266,46 @@
                   <input type="range" min="0" max="99" value={progress} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
                   <span className="w-10 text-right font-mono text-xs font-bold">{progress}%</span>
                 </div>
-                <input value={note} onChange={function (e) { setNote(e.target.value); }} placeholder="Nota kemajuan (pilihan)" className="field mt-2" />
+                <div className="mt-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
+                    <p className="text-[10px] text-slate-400">Pemberi &amp; penerima boleh sunting</p>
+                  </div>
+                  <ul className="mt-1.5 space-y-1">
+                    {checklist.map(function (item) {
+                      return (
+                        <li key={item.itemId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                          <input type="checkbox" checked={item.done} disabled={checklistBusy}
+                            onChange={async function (e) {
+                              setChecklistBusy(true);
+                              try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, done: e.target.checked }); await onRefresh(); }
+                              catch (err) { setError(friendlyError(err.message)); }
+                              finally { setChecklistBusy(false); }
+                            }} />
+                          <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
+                          <button type="button" disabled={checklistBusy} onClick={async function () {
+                            setChecklistBusy(true);
+                            try { await callServer("deleteChecklistItem", { taskId: task.taskId, itemId: item.itemId }); await onRefresh(); }
+                            catch (err) { setError(friendlyError(err.message)); }
+                            finally { setChecklistBusy(false); }
+                          }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                        </li>
+                      );
+                    })}
+                    {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-2 text-center text-[11px] text-slate-400">Belum ada item checklist.</li>}
+                  </ul>
+                  <div className="mt-1.5 flex gap-2">
+                    <input value={newItem} onChange={function (e) { setNewItem(e.target.value); }} placeholder="Tambah item checklist" className="field" />
+                    <button type="button" disabled={checklistBusy || !newItem.trim()} onClick={async function () {
+                      setChecklistBusy(true);
+                      try { await callServer("addChecklistItem", { taskId: task.taskId, text: newItem.trim() }); setNewItem(""); await onRefresh(); }
+                      catch (err) { setError(friendlyError(err.message)); }
+                      finally { setChecklistBusy(false); }
+                    }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tambah</button>
+                  </div>
+                </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, note, task.version); setNote(""); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
                   {!task.assignment || !task.assignment.acknowledgedAt ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
                   ) : null}

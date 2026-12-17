@@ -1330,6 +1330,7 @@ function getOperationalTaskDetail(taskId) {
     .sort(function(a, b) { return new Date(a.updatedAt) - new Date(b.updatedAt); });
   return response_({
     task: jsonSafe_(view),
+    checklist: jsonSafe_(checklistRows_(ss, taskId).map(checklistView_)),
     comments: comments.map(function(comment) {
       return {
         commentId: comment.commentId, authorName: comment.authorNameSnapshot, authorPosition: comment.authorPositionSnapshot,
@@ -1680,6 +1681,125 @@ function addOperationalTaskComment(taskId, message) {
   });
   writeAudit_(ss, 'OperationalTask', taskId, 'COMMENTED', '', '', context.identity, { commentId: comment.commentId });
   return response_({ comment: comment });
+}
+
+/* ------------------------------------------------------------------ *
+ * Task progress checklist (both issuer and recipient may edit)
+ * ------------------------------------------------------------------ */
+
+const CHECKLIST_HEADERS_ = ['itemId', 'taskId', 'text', 'done', 'doneBy', 'doneAt', 'createdBy', 'createdAt', 'updatedAt', 'displayOrder'];
+
+function ensureChecklistSheet_(ss) {
+  let sheet = ss.getSheetByName('OpTaskChecklists');
+  if (!sheet) {
+    sheet = ss.insertSheet('OpTaskChecklists');
+    sheet.getRange(1, 1, 1, CHECKLIST_HEADERS_.length).setValues([CHECKLIST_HEADERS_]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  const first = sheet.getRange(1, 1, 1, CHECKLIST_HEADERS_.length).getValues()[0];
+  if (CHECKLIST_HEADERS_.some(function(h, i) { return first[i] !== h; })) throw new Error('Sheet "OpTaskChecklists" mempunyai header tidak dijangka.');
+  return sheet;
+}
+
+function checklistRows_(ss, taskId) {
+  const sheet = ss.getSheetByName('OpTaskChecklists');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; })
+    .filter(function(entry) { return clean_(entry.record.taskId) === clean_(taskId); })
+    .sort(function(a, b) { return (Number(a.record.displayOrder) || 0) - (Number(b.record.displayOrder) || 0); });
+}
+
+function checklistView_(entry) {
+  return {
+    itemId: entry.record.itemId, text: entry.record.text,
+    done: String(entry.record.done).toLowerCase() === 'true' || entry.record.done === true,
+    doneBy: entry.record.doneBy || '', doneAt: entry.record.doneAt || '',
+    createdBy: entry.record.createdBy || '', createdAt: entry.record.createdAt || ''
+  };
+}
+
+function assertChecklistEditor_(task, context) {
+  const view = taskView_(task, { email: context.identity.email }, {});
+  const isManager = context.role === 'PPS_ADMIN' || (context.role === 'DEPARTMENT_LEAD' && clean_(task.ownerDepartmentId) === clean_(context.department));
+  if (!view.isIssuer && !view.isRecipient && !isManager) throw new Error('Hanya pemberi arahan atau penerima boleh mengurus senarai semak ini.');
+}
+
+function getTaskChecklist(taskId) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', required_(taskId, 'taskId'));
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  assertChecklistEditor_(task, context);
+  return response_({ checklist: jsonSafe_(checklistRows_(ss, taskId).map(checklistView_)) });
+}
+
+function addChecklistItem(payload) {
+  payload = payload || {};
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const taskId = required_(payload.taskId, 'taskId');
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  assertChecklistEditor_(task, context);
+  const text = required_(payload.text, 'text');
+  if (text.length > 300) throw new Error('Item terlalu panjang (maksimum 300 aksara).');
+  const sheet = ensureChecklistSheet_(ss);
+  const existing = checklistRows_(ss, taskId);
+  const record = {
+    itemId: newId_('CHK'), taskId: taskId, text: text, done: false, doneBy: '', doneAt: '',
+    createdBy: context.identity.email, createdAt: now_(), updatedAt: now_(), displayOrder: existing.length + 1
+  };
+  sheet.appendRow(CHECKLIST_HEADERS_.map(function(h) { return record[h] === undefined ? '' : record[h]; }));
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_ADDED', '', '', context.identity, { itemId: record.itemId, text: text });
+  return response_({ item: checklistView_({ record: record }) });
+}
+
+function setChecklistItem(payload) {
+  payload = payload || {};
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const taskId = required_(payload.taskId, 'taskId');
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  assertChecklistEditor_(task, context);
+  const itemId = required_(payload.itemId, 'itemId');
+  const entries = checklistRows_(ss, taskId);
+  const target = entries.filter(function(e) { return clean_(e.record.itemId) === clean_(itemId); })[0];
+  if (!target) throw new Error('Item checklist tidak dijumpai.');
+  const updated = Object.assign({}, target.record);
+  if (payload.text !== undefined) updated.text = required_(payload.text, 'text');
+  if (payload.done !== undefined) {
+    const done = boolean_(payload.done, 'done');
+    updated.done = done;
+    updated.doneBy = done ? context.identity.email : '';
+    updated.doneAt = done ? now_() : '';
+  }
+  updated.updatedAt = now_();
+  orgReplace_(ss, 'OpTaskChecklists', target.row, updated);
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_UPDATED', '', '', context.identity, { itemId: itemId, done: updated.done });
+  return response_({ item: checklistView_({ record: updated }) });
+}
+
+function deleteChecklistItem(payload) {
+  payload = payload || {};
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const taskId = required_(payload.taskId, 'taskId');
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  assertChecklistEditor_(task, context);
+  const itemId = required_(payload.itemId, 'itemId');
+  const entries = checklistRows_(ss, taskId);
+  const target = entries.filter(function(e) { return clean_(e.record.itemId) === clean_(itemId); })[0];
+  if (!target) throw new Error('Item checklist tidak dijumpai.');
+  ss.getSheetByName('OpTaskChecklists').deleteRow(target.row);
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_REMOVED', '', '', context.identity, { itemId: itemId });
+  return response_({ removed: true });
 }
 
 /* ------------------------------------------------------------------ *
