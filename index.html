@@ -3010,7 +3010,13 @@
                       </span>
                       <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
                         <span>{task.dueDate || "Tiada tarikh"}</span>
-                        <span>{task.progress}% · {HEALTH_LABEL[task.deadlineHealth]}</span>
+                        <span>{HEALTH_LABEL[task.deadlineHealth]}</span>
+                      </span>
+                      <span className="mt-1.5 flex items-center gap-2">
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                          <span className="block h-full rounded-full" style={{ width: Math.max(2, task.progress) + "%", background: task.progress >= 100 ? "#16a679" : task.progress > 0 ? "#2856d7" : "#cbd5e1" }} />
+                        </span>
+                        <span className="w-8 text-right font-mono text-[10px] font-bold text-slate-600">{task.progress}%</span>
                       </span>
                     </button>
                   </li>
