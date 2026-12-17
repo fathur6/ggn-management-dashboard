@@ -341,6 +341,19 @@ with a temporary overdue task, then cleaned up. Counts are matched through the a
 `recipientAppointmentId`, which the task view previously omitted — every card
 reported 0 until that was fixed on 2026-12-14.
 
+## Side-branch layout hints (2026-12-18)
+
+`OrgNodeLayout` (created lazily) stores `rowOffset`, `colShift` and `sideBranch`
+per node; `setOrgNodeLayout(nodeId, ...)` is admin-only. Side-branch nodes are
+excluded from the normal centring flow and drawn at `parent.x + colShift` and
+`parent.depth + rowOffset` with an elbow connector from the parent bottom to
+the node centre. Applied to:
+
+- Roshazilah binti Ruslee (Akademik): side branch of AR Akademik, `rowOffset 2`
+  (same row as the PTPO cards), `colShift 520` — straight line from Nur Fatin.
+- Siti Hazana Azura (Pentadbiran): side branch of the Dekan, `rowOffset 0.5`
+  (mid-way between Dekan and AR), `colShift 420` — T-branch on the Dekan → AR line.
+
 ## Support staff added (2026-12-18)
 
 | Department | Position | Officers |
