@@ -238,6 +238,10 @@ domain gate still applies:
 
 `.../exec?board=1`
 
+The board header carries two quick buttons beside the title: **Pelan Taktikal**
+(opens the main app, `target=_top`) and **Portal PPS** (the PPS Google Site in a
+new tab).
+
 ## Direct links (deep links)
 
 `doGet` accepts `?view=` and the client starts on that view, so a bookmark lands
