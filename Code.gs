@@ -1131,6 +1131,7 @@ function getOrganisationBootstrap() {
   });
   return response_({
     schemaVersion: ORG_SCHEMA_VERSION_,
+    nodeLayout: jsonSafe_(readNodeLayouts_(ss)),
     me: {
       email: context.identity.email, displayName: context.person.displayName, role: context.role,
       department: context.department, appointments: myAppointments
@@ -1669,6 +1670,72 @@ function addOperationalTaskComment(taskId, message) {
   });
   writeAudit_(ss, 'OperationalTask', taskId, 'COMMENTED', '', '', context.identity, { commentId: comment.commentId });
   return response_({ comment: comment });
+}
+
+/* ------------------------------------------------------------------ *
+ * Chart node layout hints (side branches / custom offsets)
+ * ------------------------------------------------------------------ */
+
+const NODE_LAYOUT_HEADERS_ = ['nodeId', 'rowOffset', 'colShift', 'sideBranch', 'updatedAt'];
+
+function ensureNodeLayoutSheet_(ss) {
+  let sheet = ss.getSheetByName('OrgNodeLayout');
+  if (!sheet) {
+    sheet = ss.insertSheet('OrgNodeLayout');
+    sheet.getRange(1, 1, 1, NODE_LAYOUT_HEADERS_.length).setValues([NODE_LAYOUT_HEADERS_]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readNodeLayouts_(ss) {
+  const sheet = ss.getSheetByName('OrgNodeLayout');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return readTable_(sheet).map(function(r) {
+    return {
+      nodeId: clean_(r.nodeId), rowOffset: Number(r.rowOffset) || 0, colShift: Number(r.colShift) || 0,
+      sideBranch: String(r.sideBranch).toLowerCase() === 'true' || r.sideBranch === true
+    };
+  });
+}
+
+function setOrgNodeLayout(payload) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menetapkan susun atur nod.');
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const nodeId = required_(payload.nodeId, 'nodeId');
+  const node = orgFind_(readOrgTable_(ss, 'OrgNodes'), 'nodeId', nodeId);
+  if (!node) throw new Error('Nod tidak dijumpai.');
+  const sheet = ensureNodeLayoutSheet_(ss);
+  const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+  const existing = rows.filter(function(e) { return clean_(e.record.nodeId) === clean_(nodeId); })[0];
+  const record = {
+    nodeId: nodeId,
+    rowOffset: payload.rowOffset === undefined ? 0 : Number(payload.rowOffset),
+    colShift: payload.colShift === undefined ? 0 : Number(payload.colShift),
+    sideBranch: payload.sideBranch === true || String(payload.sideBranch).toLowerCase() === 'true',
+    updatedAt: now_()
+  };
+  const values = NODE_LAYOUT_HEADERS_.map(function(h) { return record[h]; });
+  if (existing) sheet.getRange(existing.row, 1, 1, NODE_LAYOUT_HEADERS_.length).setValues([values]);
+  else sheet.appendRow(values);
+  writeAudit_(ss, 'OrgNode', nodeId, 'LAYOUT_UPDATED', '', '', context.identity, record);
+  return response_({ layout: record });
+}
+
+function clearOrgNodeLayout(nodeId) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menetapkan susun atur nod.');
+  const ss = context.ss;
+  const sheet = ss.getSheetByName('OrgNodeLayout');
+  if (!sheet || sheet.getLastRow() < 2) return response_({ removed: false });
+  const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+  const target = rows.filter(function(e) { return clean_(e.record.nodeId) === clean_(nodeId); })[0];
+  if (!target) return response_({ removed: false });
+  sheet.deleteRow(target.row);
+  return response_({ removed: true });
 }
 
 /* ------------------------------------------------------------------ *

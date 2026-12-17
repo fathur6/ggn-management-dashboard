@@ -149,14 +149,19 @@
         const ROW_H = 158;
         const CARD_H = 116;
         const byId = {};
-        nodes.forEach(function (node) {
-          byId[node.nodeId] = Object.assign({}, node, { children: [], position: positionsById[node.positionId] || null, appointment: appointmentsByNode[node.nodeId] || null });
-        });
-        const roots = [];
+        nodes.forEach(function (node) { byId[node.nodeId] = Object.assign({}, node, { children: [] }); });
         nodes.forEach(function (node) {
           const self = byId[node.nodeId];
+          self.position = positionsById[node.positionId] || null;
+          self.appointment = appointmentsByNode[node.nodeId] || null;
+        });
+        const roots = [];
+        const side = [];
+        nodes.forEach(function (node) {
+          const self = byId[node.nodeId];
+          if (node.sideBranch) { side.push(self); return; }
           const parent = node.parentNodeId ? byId[node.parentNodeId] : null;
-          if (parent) parent.children.push(self); else roots.push(self);
+          if (parent && !parent.sideBranch) parent.children.push(self); else roots.push(self);
         });
         let cursor = 0;
         function place(node, depth) {
@@ -168,10 +173,21 @@
         }
         roots.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
         roots.forEach(function (root) { place(root, 0); });
+
+        side.forEach(function (node) {
+          const parent = node.parentNodeId ? byId[node.parentNodeId] : null;
+          if (!parent) { node.depth = 0; node.x = cursor; cursor += CARD_W + GAP; return; }
+          const offset = node.rowOffset === undefined || node.rowOffset === null || node.rowOffset === 0 ? 0.5 : Number(node.rowOffset);
+          node.depth = parent.depth + offset;
+          node.x = parent.x + (node.colShift === undefined || node.colShift === null ? CARD_W + 40 : Number(node.colShift));
+        });
+
         const all = [];
         (function walk(list) { list.forEach(function (n) { all.push(n); walk(n.children); }); })(roots);
+        side.forEach(function (n) { all.push(n); });
+        const maxX = all.reduce(function (max, node) { return Math.max(max, node.x + CARD_W); }, cursor);
         const maxDepth = all.reduce(function (max, node) { return Math.max(max, node.depth); }, 0);
-        return { all: all, width: Math.max(cursor, CARD_W), height: (maxDepth + 1) * ROW_H, CARD_W: CARD_W, CARD_H: CARD_H, ROW_H: ROW_H };
+        return { all: all, side: side, roots: roots, width: Math.max(maxX, CARD_W), height: (maxDepth + 1) * ROW_H, CARD_W: CARD_W, CARD_H: CARD_H, ROW_H: ROW_H };
       }
 
       function OrgChip({ status }) {
@@ -203,6 +219,15 @@
                         })}
                       </g>
                     );
+                  })}
+                  {(layout.side || []).map(function (node) {
+                    const parent = layout.all.filter(function (n) { return n.nodeId === node.parentNodeId; })[0];
+                    if (!parent) return null;
+                    const px = parent.x + layout.CARD_W / 2;
+                    const py = parent.depth * layout.ROW_H + layout.CARD_H;
+                    const cx = node.x + layout.CARD_W / 2;
+                    const cy = node.depth * layout.ROW_H + layout.CARD_H / 2;
+                    return <path key={'side-' + node.nodeId} d={'M' + px + ' ' + py + 'V' + cy + 'H' + cx} stroke='#cbd5e1' strokeWidth='2' fill='none' />;
                   })}
                 </svg>
                 {layout.all.map(function (node) {
@@ -782,6 +807,9 @@
             const bootstrap = await callServer("getOrganisationBootstrap");
             const list = await callServer("getOperationalTasks", { includeCompleted: true });
             try { const options = await callServer("getProjectOptions"); setProjects(options.projects || []); } catch (e) {}
+            const layoutMap = {};
+            (bootstrap.nodeLayout || []).forEach(function (item) { layoutMap[item.nodeId] = item; });
+            bootstrap.nodes = (bootstrap.nodes || []).map(function (node) { return Object.assign({}, node, layoutMap[node.nodeId] || {}); });
             setOrg(bootstrap);
             setTasks(list.tasks || []);
             setUpdatedAt(new Date());
