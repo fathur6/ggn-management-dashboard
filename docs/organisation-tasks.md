@@ -260,6 +260,21 @@ straight on the page after the Google sign-in redirect.
 Unknown values fall back to Ringkasan. The Organisasi module mounts automatically
 when the view is `org`.
 
+## Parity between the board and the main module
+
+Both entry points now share the same customisations:
+
+| Feature | Main app | Board (`?board=1`) |
+| --- | --- | --- |
+| Portfolio-first chart (primary dept open, others Buka/Kecilkan) | yes | yes |
+| Gelap / Cerah toggle (shared `ggn-theme` localStorage key) | yes | yes |
+| Notification bell | yes | yes |
+| Full task drawer (edit, progress, checklist, attachments, comments, history) | yes | yes |
+| Progress bar per task in the position drawer | yes | yes |
+
+The board keeps two extras: the live clock with 3-minute auto refresh and the
+quick links to the main app and the PPS portal.
+
 ## Portfolio-first board and open collaboration
 
 - The board opens the department that matches the user's `People.department`
