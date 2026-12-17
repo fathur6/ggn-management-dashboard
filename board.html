@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Papan Organisasi &amp; Tugasan — PPS GGN</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: { sans: ["Manrope", "sans-serif"] },
+            colors: { ink: "#15223a", canvas: "#f5f7fb", cobalt: "#2856d7", mint: "#16a679", amber: "#d98d13", rose: "#d93e5b" },
+          },
+        },
+      };
+    </script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+    <style>
+      body { margin: 0; background: #f5f7fb; color: #15223a; }
+      button:focus-visible { outline: 3px solid #9bb4ff; outline-offset: 2px; }
+      .scroll-thin { scrollbar-width: thin; scrollbar-color: #c5cfdf transparent; }
+    </style>
+  </head>
+  <body>
+    <div id="pps-board-root"></div>
+    <script type="text/babel" data-presets="react">
+      const { useEffect, useMemo, useState } = React;
+
+      const STATUS_LABEL = { PLANNING: "Perancangan", ONGOING: "Dalam Tindakan", COMPLETED: "Selesai" };
+      const STATUS_STYLE = { PLANNING: "bg-slate-100 text-slate-600", ONGOING: "bg-blue-50 text-blue-700", COMPLETED: "bg-emerald-50 text-emerald-700" };
+      const HEALTH_LABEL = {
+        ON_TRACK: "Mengikut jadual", DUE_SOON: "Hampir tamat", DUE_TODAY: "Tamat hari ini", OVERDUE: "Tertunggak",
+        COMPLETED_ON_TIME: "Siap awal", COMPLETED_LATE: "Siap lewat", COMPLETED: "Selesai", CANCELLED: "Dibatalkan", NO_DEADLINE: "Tiada tarikh",
+      };
+      const HEALTH_STYLE = {
+        ON_TRACK: "bg-blue-50 text-blue-700", DUE_SOON: "bg-amber-50 text-amber-800", DUE_TODAY: "bg-amber-100 text-amber-900",
+        OVERDUE: "bg-rose-600 text-white", COMPLETED_ON_TIME: "bg-emerald-50 text-emerald-700", COMPLETED_LATE: "bg-amber-50 text-amber-800",
+        COMPLETED: "bg-emerald-50 text-emerald-700", CANCELLED: "bg-slate-100 text-slate-500", NO_DEADLINE: "bg-slate-100 text-slate-500",
+      };
+
+      function callServer(name, ...args) {
+        return new Promise((resolve, reject) => {
+          if (!(window.google && google.script && google.script.run)) {
+            reject(new Error("Aplikasi ini perlu dibuka melalui Google Apps Script."));
+            return;
+          }
+          google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler((error) => reject(new Error(error.message || String(error))))
+            [name](...args);
+        });
+      }
+
+      function isoToday() {
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function layoutOrgChart(nodes, positionsById, appointmentsByNode) {
+        const CARD_W = 228;
+        const GAP = 26;
+        const ROW_H = 158;
+        const CARD_H = 116;
+        const byId = {};
+        nodes.forEach(function (node) {
+          byId[node.nodeId] = Object.assign({}, node, { children: [], position: positionsById[node.positionId] || null, appointment: appointmentsByNode[node.nodeId] || null });
+        });
+        const roots = [];
+        nodes.forEach(function (node) {
+          const self = byId[node.nodeId];
+          const parent = node.parentNodeId ? byId[node.parentNodeId] : null;
+          if (parent) parent.children.push(self); else roots.push(self);
+        });
+        let cursor = 0;
+        function place(node, depth) {
+          node.depth = depth;
+          node.children.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+          if (!node.children.length) { node.x = cursor; cursor += CARD_W + GAP; return; }
+          node.children.forEach(function (child) { place(child, depth + 1); });
+          node.x = (node.children[0].x + node.children[node.children.length - 1].x) / 2;
+        }
+        roots.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+        roots.forEach(function (root) { place(root, 0); });
+        const all = [];
+        (function walk(list) { list.forEach(function (n) { all.push(n); walk(n.children); }); })(roots);
+        const maxDepth = all.reduce(function (max, node) { return Math.max(max, node.depth); }, 0);
+        return { all: all, width: Math.max(cursor, CARD_W), height: (maxDepth + 1) * ROW_H, CARD_W: CARD_W, CARD_H: CARD_H, ROW_H: ROW_H };
+      }
+
+      function BoardChart({ nodes, positionsById, appointmentsByNode, countsFor, onOpen }) {
+        const layout = useMemo(function () { return layoutOrgChart(nodes, positionsById, appointmentsByNode); }, [nodes, positionsById, appointmentsByNode]);
+        if (!layout.all.length) return <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">Tiada jawatan dalam carta untuk jabatan ini.</p>;
+        return (
+          <div className="overflow-x-auto scroll-thin">
+            <div className="flex justify-center">
+              <div className="relative" style={{ width: layout.width, height: layout.height }}>
+                <svg className="pointer-events-none absolute inset-0" width={layout.width} height={layout.height} aria-hidden="true">
+                  {layout.all.map(function (node) {
+                    if (!node.children.length) return null;
+                    const x1 = node.x + layout.CARD_W / 2;
+                    const y1 = node.depth * layout.ROW_H + layout.CARD_H;
+                    const yMid = y1 + 24;
+                    return (
+                      <g key={node.nodeId}>
+                        <path d={"M" + x1 + " " + y1 + "V" + yMid} stroke="#cbd5e1" strokeWidth="2" fill="none" />
+                        {node.children.map(function (child) {
+                          const x2 = child.x + layout.CARD_W / 2;
+                          const y2 = child.depth * layout.ROW_H;
+                          return <path key={child.nodeId} d={"M" + x1 + " " + yMid + "H" + x2 + "V" + y2} stroke="#cbd5e1" strokeWidth="2" fill="none" />;
+                        })}
+                      </g>
+                    );
+                  })}
+                </svg>
+                {layout.all.map(function (node) {
+                  return (
+                    <div key={node.nodeId} className="absolute" style={{ left: node.x, top: node.depth * layout.ROW_H, width: layout.CARD_W }}>
+                      <BoardCard node={node} counts={countsFor(node)} onOpen={onOpen} />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      function BoardCard({ node, counts, onOpen }) {
+        const position = node.position;
+        const appointment = node.appointment;
+        const name = appointment && (appointment.displayName || appointment.email) ? (appointment.displayName || appointment.email) : "Jawatan kosong";
+        const initials = (position && position.titleMY ? position.titleMY : "?").slice(0, 1).toUpperCase();
+        return (
+          <button
+            onClick={function () { onOpen(node); }}
+            className={"w-full rounded-xl border bg-white p-3 text-left shadow-sm transition hover:shadow-md " + (appointment && appointment.displayName ? "border-slate-200" : "border-dashed border-amber-300 bg-amber-50/30")}
+          >
+            <div className="flex items-start gap-2">
+              <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-cobalt/10 text-[11px] font-extrabold text-cobalt">{initials}</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-extrabold leading-tight text-ink">{position ? position.titleMY : "Jawatan"}</p>
+                <p className="mt-0.5 truncate text-[10px] text-slate-500">{name}</p>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700">{counts.active} aktif</span>
+              <span className={"rounded px-1.5 py-0.5 text-[9px] font-bold " + (counts.overdue > 0 ? "bg-rose-600 text-white" : "bg-rose-50 text-rose-700")}>{counts.overdue} tertunggak</span>
+              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">{counts.completed} siap</span>
+              {counts.today > 0 && <span className="rounded bg-cobalt px-1.5 py-0.5 text-[9px] font-bold text-white">{counts.today} hari ini</span>}
+            </div>
+          </button>
+        );
+      }
+
+      function BoardDrawer({ node, departmentName, tasks, onClose, onOpenTask }) {
+        const appointment = node.appointment;
+        const mine = tasks.filter(function (task) {
+          return appointment && task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId;
+        });
+        const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+        const done = mine.filter(function (task) { return task.status === "COMPLETED"; });
+        useEffect(function () {
+          const onKey = function (event) { if (event.key === "Escape") onClose(); };
+          window.addEventListener("keydown", onKey);
+          return function () { window.removeEventListener("keydown", onKey); };
+        }, [onClose]);
+        return (
+          <div className="fixed inset-0 z-40 flex bg-ink/30" role="dialog" aria-modal="true" aria-label="Tugasan jawatan">
+            <div className="flex-1" onClick={onClose} aria-hidden="true" />
+            <aside className="h-full w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl scroll-thin">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{departmentName}</p>
+                  <h2 className="mt-1 text-lg font-extrabold leading-snug">{node.position ? node.position.titleMY : "Jawatan"}</h2>
+                  <p className="text-sm text-slate-600">{appointment && (appointment.displayName || appointment.email) ? (appointment.displayName || appointment.email) : "Jawatan kosong"}</p>
+                </div>
+                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">Tutup</button>
+              </div>
+              <h3 className="mt-5 text-xs font-bold uppercase tracking-wider text-slate-400">Tugasan aktif ({active.length})</h3>
+              <ul className="mt-2 space-y-2">
+                {active.map(function (task) {
+                  return (
+                    <li key={task.taskId}>
+                      <button onClick={function () { onOpenTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-bold">{task.title}</span>
+                          <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (STATUS_STYLE[task.status] || "bg-slate-100 text-slate-600")}>{STATUS_LABEL[task.status] || task.status}</span>
+                        </span>
+                        <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
+                          <span>{task.dueDate || "tiada tarikh"} · {task.progress}%</span>
+                          <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (HEALTH_STYLE[task.deadlineHealth] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[task.deadlineHealth] || task.deadlineHealth}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+                {!active.length && <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">Tiada tugasan aktif.</li>}
+              </ul>
+              {done.length > 0 && (
+                <>
+                  <h3 className="mt-5 text-xs font-bold uppercase tracking-wider text-slate-400">Selesai ({done.length})</h3>
+                  <ul className="mt-2 space-y-1.5">
+                    {done.slice(0, 8).map(function (task) {
+                      return (
+                        <li key={task.taskId} className="rounded-lg bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
+                          <span className="font-bold">{task.title}</span> · {task.dueDate || "—"}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </aside>
+          </div>
+        );
+      }
+
+      function BoardTaskDetail({ detail, onClose }) {
+        const task = detail.task;
+        useEffect(function () {
+          const onKey = function (event) { if (event.key === "Escape") onClose(); };
+          window.addEventListener("keydown", onKey);
+          return function () { window.removeEventListener("keydown", onKey); };
+        }, [onClose]);
+        return (
+          <div className="fixed inset-0 z-50 flex bg-ink/40" role="dialog" aria-modal="true" aria-label="Butiran tugasan">
+            <div className="flex-1" onClick={onClose} aria-hidden="true" />
+            <aside className="h-full w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl scroll-thin">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[10px] text-slate-400">{task.taskCode}</p>
+                  <h2 className="mt-1 text-lg font-extrabold leading-snug">{task.title}</h2>
+                </div>
+                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">Tutup</button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (STATUS_STYLE[task.status] || "bg-slate-100 text-slate-600")}>{STATUS_LABEL[task.status] || task.status}</span>
+                <span className={"rounded-full px-2 py-0.5 text-[10px] font-bold " + (HEALTH_STYLE[task.deadlineHealth] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[task.deadlineHealth] || task.deadlineHealth}</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{task.progress}%</span>
+              </div>
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.description}</p>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Dikeluarkan oleh</dt><dd className="font-semibold">{task.issuerName}</dd><dd className="text-[11px] text-slate-500">{task.issuerPosition}</dd></div>
+                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ditugaskan kepada</dt><dd className="font-semibold">{task.assignment ? task.assignment.recipientName : "—"}</dd><dd className="text-[11px] text-slate-500">{task.assignment ? task.assignment.recipientPosition : ""}</dd></div>
+                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tarikh akhir</dt><dd className="font-semibold">{(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")}</dd></div>
+                <div><dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Akaun diakui</dt><dd className="font-semibold">{task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"}</dd></div>
+              </dl>
+              <p className="mt-4 text-[11px] text-slate-400">Paparan papan adalah baca sahaja. Untuk tindakan, buka aplikasi penuh.</p>
+            </aside>
+          </div>
+        );
+      }
+
+      function Board() {
+        const [org, setOrg] = useState(null);
+        const [tasks, setTasks] = useState([]);
+        const [updatedAt, setUpdatedAt] = useState(null);
+        const [now, setNow] = useState(new Date());
+        const [error, setError] = useState("");
+        const [position, setPosition] = useState(null);
+        const [detail, setDetail] = useState(null);
+
+        const load = async function () {
+          try {
+            const bootstrap = await callServer("getOrganisationBootstrap");
+            const list = await callServer("getOperationalTasks", { includeCompleted: true });
+            setOrg(bootstrap);
+            setTasks(list.tasks || []);
+            setUpdatedAt(new Date());
+            setError("");
+          } catch (err) {
+            setError(err.message || String(err));
+          }
+        };
+
+        useEffect(function () {
+          load();
+          const refresh = setInterval(load, 180000);
+          const clock = setInterval(function () { setNow(new Date()); }, 30000);
+          return function () { clearInterval(refresh); clearInterval(clock); };
+        }, []);
+
+        const positionsById = useMemo(function () {
+          const map = {};
+          (org ? org.positions : []).forEach(function (position) { map[position.positionId] = position; });
+          return map;
+        }, [org]);
+
+        const appointmentsByNode = useMemo(function () {
+          const map = {};
+          if (!org) return map;
+          org.nodes.forEach(function (node) {
+            const match = org.appointments.filter(function (appointment) {
+              return appointment.positionId === node.positionId && appointment.departmentId === node.departmentId;
+            })[0];
+            if (match) map[node.nodeId] = match;
+          });
+          return map;
+        }, [org]);
+
+        const todayIso = isoToday();
+        const activeAll = tasks.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+        const overdueAll = activeAll.filter(function (task) { return task.deadlineHealth === "OVERDUE"; });
+        const todayAll = activeAll.filter(function (task) { return task.dueDate === todayIso; });
+
+        const countsFor = function (node) {
+          const appointment = appointmentsByNode[node.nodeId];
+          const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
+          const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+          return {
+            active: active.length,
+            overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
+            completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
+            today: active.filter(function (task) { return task.dueDate === todayIso; }).length,
+          };
+        };
+
+        const departmentName = function (id) {
+          const match = (org ? org.departments : []).filter(function (d) { return d.departmentId === id; })[0];
+          return match ? match.nameMY : "";
+        };
+
+        const openTask = async function (taskId) {
+          try { setDetail(await callServer("getOperationalTaskDetail", taskId)); }
+          catch (err) { setError(err.message || String(err)); }
+        };
+
+        return (
+          <div className="min-h-screen bg-canvas font-sans">
+            <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+              <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-3 px-6 py-4">
+                <div>
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-cobalt">PPS GGN · Papan Pagi</p>
+                  <h1 className="text-2xl font-extrabold tracking-tight">Organisasi &amp; Tugasan</h1>
+                  <p className="text-xs text-slate-500">
+                    Paparan automatik setiap 3 minit · dikemas kini {updatedAt ? updatedAt.toLocaleTimeString("ms-MY", { hour: "2-digit", minute: "2-digit" }) : "…"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-6">
+                  <div className="hidden items-center gap-5 sm:flex">
+                    <div className="text-center"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Aktif</p><p className="text-xl font-extrabold">{activeAll.length}</p></div>
+                    <div className="text-center"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Hari ini</p><p className="text-xl font-extrabold text-cobalt">{todayAll.length}</p></div>
+                    <div className="text-center"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tertunggak</p><p className={"text-xl font-extrabold " + (overdueAll.length ? "text-rose" : "text-slate-400")}>{overdueAll.length}</p></div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-3xl font-extrabold tabular-nums leading-none">{now.toLocaleTimeString("ms-MY", { hour: "2-digit", minute: "2-digit" })}</p>
+                    <p className="text-[11px] text-slate-500">{now.toLocaleDateString("ms-MY", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            <main className="mx-auto max-w-[1800px] space-y-5 px-6 py-5">
+              {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+              {!org && <p className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Memuatkan struktur organisasi…</p>}
+              {org && org.departments.map(function (department) {
+                const deptNodes = org.nodes.filter(function (node) { return node.departmentId === department.departmentId; });
+                const deptAppointments = org.appointments.filter(function (appointment) { return appointment.departmentId === department.departmentId; });
+                const deptTasks = activeAll.filter(function (task) { return task.ownerDepartmentId === department.departmentId; });
+                return (
+                  <section key={department.departmentId} className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-sm font-extrabold">{department.nameMY}</h2>
+                      <span className="text-[11px] text-slate-500">
+                        {deptAppointments.filter(function (a) { return a.displayName; }).length} pegawai · {deptTasks.length} aktif · {deptTasks.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak
+                      </span>
+                    </div>
+                    <BoardChart
+                      nodes={deptNodes}
+                      positionsById={positionsById}
+                      appointmentsByNode={appointmentsByNode}
+                      countsFor={countsFor}
+                      onOpen={function (node) { setPosition(node); }}
+                    />
+                  </section>
+                );
+              })}
+              <p className="text-center text-[11px] text-slate-400">
+                Papan automatik · baca sahaja · <a className="underline" href="?view=org">buka aplikasi penuh</a>
+              </p>
+            </main>
+
+            {position && (
+              <BoardDrawer
+                node={position}
+                departmentName={departmentName(position.departmentId)}
+                tasks={tasks}
+                onClose={function () { setPosition(null); }}
+                onOpenTask={openTask}
+              />
+            )}
+            {detail && <BoardTaskDetail detail={detail} onClose={function () { setDetail(null); }} />}
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById("pps-board-root")).render(<Board />);
+    </script>
+  </body>
+</html>
