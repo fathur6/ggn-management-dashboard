@@ -2560,6 +2560,52 @@ function installTaskDigestTrigger() {
   return response_({ installed: true });
 }
 
+
+/** Admin: switches the digest e-mail mirror on or off (script property NOTIFY_EMAIL). */
+function setDigestSetting(enabled) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menukar tetapan digest.');
+  const on = enabled === true || String(enabled).toLowerCase() === 'true' || String(enabled).toLowerCase() === 'on';
+  PropertiesService.getScriptProperties().setProperty('NOTIFY_EMAIL', on ? 'on' : 'off');
+  return response_({ notifyEmail: on ? 'on' : 'off' });
+}
+
+/** Admin: digest configuration status. */
+function getDigestStatus() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat status digest.');
+  const props = PropertiesService.getScriptProperties();
+  const triggers = ScriptApp.getProjectTriggers().map(function(t) {
+    return { handler: t.getHandlerFunction(), type: String(t.getEventType()) };
+  });
+  return response_({
+    notifyEmail: clean_(props.getProperty('NOTIFY_EMAIL')) || 'off',
+    lastDigestDate: clean_(props.getProperty('LAST_DIGEST_DATE')) || '',
+    triggers: triggers,
+    isWorkdayToday: digestIsWorkday_()
+  });
+}
+
+/** Admin: sends the digest HTML to one address as a test (does not touch LAST_DIGEST_DATE). */
+function sendDigestTestMail(toEmail) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
+  const ss = context.ss;
+  const to = email_(toEmail || context.identity.email, 'toEmail');
+  const tasks = loadOperationalTasks_(ss).filter(function(task) { return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED'; });
+  const view = tasks.map(function(task) { return taskView_(task, { email: to }, {}); });
+  const overdue = view.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
+  const active = view.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
+  const html = buildDigestHtml_('Aman (ujian)', 'Ini emel UJIAN bagi digest harian. Dalam penghantaran sebenar, setiap penerima menerima satu emel dengan senarai tugasan masing-masing.', [
+    { title: 'Tertunggak (' + overdue.length + ' keseluruhan)', tasks: overdue.slice(0, 6), includeRecipient: true },
+    { title: 'Aktif (' + active.length + ' keseluruhan)', tasks: active.slice(0, 6), includeRecipient: true }
+  ], 'Ujian dihantar kepada ' + to + '. Trigger harian 8:30 pagi (Ahad-Khamis) akan menghantar secara automatik.');
+  const todayKey = digestDateKey_();
+  MailApp.sendEmail({ to: to, subject: '[GGN] UJIAN · Digest Tugasan Harian · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+  writeAudit_(ss, 'Digest', todayKey, 'TEST_SENT', '', '', context.identity, { to: to });
+  return response_({ sent: true, to: to });
+}
+
 function HEALTH_LABEL_FOR_DIGEST_(health) {
   const labels = { ON_TRACK: 'mengikut jadual', DUE_SOON: 'hampir tamat', DUE_TODAY: 'tamat hari ini', OVERDUE: 'lewat', NO_DEADLINE: 'tiada tarikh' };
   return labels[health] || health;
