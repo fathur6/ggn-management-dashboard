@@ -227,6 +227,16 @@ end).
 - Settings → Digest panel offers Hantar sekarang, Pratonton emel and Pasang
   trigger 8:30 pagi.
 
+### Enabling the digest (2026-12-18)
+
+1. `setDigestSetting(true)` → `NOTIFY_EMAIL=on` (done).
+2. `installTaskDigestTrigger()` → needs the `script.scriptapp` scope; the
+   deploying account must authorise once from the Apps Script editor (run
+   `installTaskDigestTrigger`). Until then the trigger call returns an
+   authorisation error.
+3. `sendDigestTestMail('fathurrahman@unisza.edu.my')` sends a test copy without
+   touching `LAST_DIGEST_DATE`.
+
 ## Daily digest
 
 `sendTaskDigest()` builds one e-mail per officer with their open workload
