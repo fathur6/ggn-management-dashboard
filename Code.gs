@@ -87,54 +87,6 @@ function doGet(event) {
   const access = resolveAccess_();
   if (!access.ok) return renderAccessDenied_(access);
   const params = (event && event.parameter) || {};
-  if (clean_(params.diag) === '1') {
-    let payload;
-    try { payload = { ok: true, result: getExecutionBootstrap() }; }
-    catch (error) { payload = { ok: false, message: String(error && error.message || error), stack: String(error && error.stack || '').slice(0, 1500) }; }
-    return HtmlService.createHtmlOutput('<pre id="diag">' + escapeHtml_(JSON.stringify(payload, null, 1).slice(0, 6000)) + '</pre>');
-  }
-  if (clean_(params.diag) === 'size2') {
-    let out;
-    try {
-      const ss = openExecutionSpreadsheet_();
-      const line = function(name) {
-        const rows = readTable_(ss.getSheetByName(name));
-        return name + '=' + rows.length + '/' + JSON.stringify(rows).length;
-      };
-      const parts = Object.keys(SHEETS_).map(line);
-      const legacy = readLegacyProjects_(ss);
-      parts.push('Legacy=' + legacy.length + '/' + JSON.stringify(legacy).length);
-      out = parts.join(' | ');
-    } catch (error) { out = 'ERR ' + String(error && error.message || error); }
-    return HtmlService.createHtmlOutput('<pre>' + escapeHtml_(out) + '</pre>');
-  }
-  if (clean_(params.diag) === 'size') {
-    let out;
-    try {
-      const identity = getSessionIdentity_();
-      const ss = openExecutionSpreadsheet_();
-      const sizes = {};
-      Object.keys(SHEETS_).forEach(function(name) {
-        const rows = readTable_(ss.getSheetByName(name));
-        sizes[name] = { rows: rows.length, chars: JSON.stringify(rows).length };
-      });
-      const legacy = readLegacyProjects_(ss);
-      sizes.LegacyProjects = { rows: legacy.length, chars: JSON.stringify(legacy).length };
-      out = { ok: true, sizes: sizes, total: JSON.stringify(sizes).length };
-    } catch (error) {
-      out = { ok: false, message: String(error && error.message || error) };
-    }
-    return HtmlService.createHtmlOutput('<pre>' + escapeHtml_(JSON.stringify(out)) + '</pre>');
-  }
-  if (clean_(params.diag) === 'client') {
-    return HtmlService.createHtmlOutput(
-      '<pre id="out">RUNNING</pre><script>'
-      + 'google.script.run'
-      + '.withSuccessHandler(function(r){document.getElementById("out").textContent="SUCCESS "+JSON.stringify({ok:r&&r.ok,user:r&&r.user?r.user.role:null,keys:r?Object.keys(r):null,legacy:(r&&r.legacyProjects||[]).length,tables:r&&r.tables?Object.keys(r.tables).map(function(k){return k+"="+(r.tables[k]||[]).length;}):null});})'
-      + '.withFailureHandler(function(e){document.getElementById("out").textContent="FAIL "+(e&&e.message?e.message:"(empty)")+" | "+JSON.stringify(e);})'
-      + '.getExecutionBootstrap();'
-      + '</script>');
-  }
   if (clean_(params.board) === '1') {
     return HtmlService.createTemplateFromFile('board').evaluate()
       .setTitle('Papan Organisasi & Tugasan — PPS GGN')
