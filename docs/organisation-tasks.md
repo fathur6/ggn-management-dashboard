@@ -471,6 +471,30 @@ Two defects surfaced during this verification and were fixed:
 `checkAttachmentStorage()` is an admin-only health check that reports the
 folder name, URL and whether sub-folders exist.
 
+### Drive / OneDrive links (v41)
+
+Besides uploading a file, the drawer's **Lampiran** panel accepts an external
+link — Google Drive, OneDrive, or any `http(s)` URL. Links live in a lazy
+sheet `OpTaskLinks` (`linkId`, `taskId`, `title`, `url`, `addedBy`, `addedAt`)
+and are returned with the task detail (`links`). Backend functions:
+
+- `addTaskLink(payload)` — issuer, recipient or PPS Admin only; task must not
+  be cancelled; URL must start with `http://` or `https://` and be at most
+  2000 characters; title is optional and falls back to the host name.
+- `deleteTaskLink(payload)` — the person who added the link, the issuer or a
+  PPS Admin.
+- `getTaskLinks(taskId)` — participant-scoped list.
+
+Every add/remove writes an audit entry (`LINK_ADDED` / `LINK_REMOVED`).
+The panel shows uploaded files and links together under `Lampiran (n)`, with
+`+ Pautan` and `+ Fail` buttons, in both the main app and the board.
+
+Verified live on 2026-12-20 (v41): added a Google Drive link from the drawer
+(`Lampiran (1)`), confirmed it rendered with a working Padam action and was
+removed again (`Lampiran (0)`); a malformed URL is rejected by the backend
+validation. The progress/checklist panel was restored after a misplaced UI
+patch was caught and fixed in the same session.
+
 ## Optional e-mail mirror
 
 Set the script property `NOTIFY_EMAIL=on` to mirror in-app notifications by
