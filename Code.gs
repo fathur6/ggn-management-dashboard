@@ -93,6 +93,24 @@ function doGet(event) {
     catch (error) { payload = { ok: false, message: String(error && error.message || error), stack: String(error && error.stack || '').slice(0, 1500) }; }
     return HtmlService.createHtmlOutput('<pre id="diag">' + escapeHtml_(JSON.stringify(payload, null, 1).slice(0, 6000)) + '</pre>');
   }
+  if (clean_(params.diag) === 'size') {
+    let out;
+    try {
+      const identity = getSessionIdentity_();
+      const ss = openExecutionSpreadsheet_();
+      const sizes = {};
+      Object.keys(SHEETS_).forEach(function(name) {
+        const rows = readTable_(ss.getSheetByName(name));
+        sizes[name] = { rows: rows.length, chars: JSON.stringify(rows).length };
+      });
+      const legacy = readLegacyProjects_(ss);
+      sizes.LegacyProjects = { rows: legacy.length, chars: JSON.stringify(legacy).length };
+      out = { ok: true, sizes: sizes, total: JSON.stringify(sizes).length };
+    } catch (error) {
+      out = { ok: false, message: String(error && error.message || error) };
+    }
+    return HtmlService.createHtmlOutput('<pre>' + escapeHtml_(JSON.stringify(out)) + '</pre>');
+  }
   if (clean_(params.diag) === 'client') {
     return HtmlService.createHtmlOutput(
       '<pre id="out">RUNNING</pre><script>'
