@@ -207,6 +207,14 @@ history is preserved; the chart simply shows the active one. Settings exposes a
 **Tarikh** action on every occupied slot (validated: start must not be after
 end).
 
+## Incident (2026-12-19): main page showed "Ruang kerja tidak dapat dibuka"
+
+`getExecutionBootstrap` returned `undefined` over `google.script.run` once the
+AuditLog sheet reached 240 rows (~133 KB), pushing the response past the
+serialisation limit. The UI never reads AuditLog, so it is now omitted from the
+bootstrap response (still written server-side). Payload dropped from ~171 KB to
+~38 KB. Verified both `/exec` and `/exec?board=1` load again (v38/v39).
+
 ## Rich daily digest (v32)
 
 `sendDailyTaskDigest(force)`:
