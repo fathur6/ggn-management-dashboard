@@ -93,6 +93,15 @@ function doGet(event) {
     catch (error) { payload = { ok: false, message: String(error && error.message || error), stack: String(error && error.stack || '').slice(0, 1500) }; }
     return HtmlService.createHtmlOutput('<pre id="diag">' + escapeHtml_(JSON.stringify(payload, null, 1).slice(0, 6000)) + '</pre>');
   }
+  if (clean_(params.diag) === 'client') {
+    return HtmlService.createHtmlOutput(
+      '<pre id="out">RUNNING</pre><script>'
+      + 'google.script.run'
+      + '.withSuccessHandler(function(r){document.getElementById("out").textContent="SUCCESS "+JSON.stringify({ok:r&&r.ok,user:r&&r.user?r.user.role:null,keys:r?Object.keys(r):null,legacy:(r&&r.legacyProjects||[]).length,tables:r&&r.tables?Object.keys(r.tables).map(function(k){return k+"="+(r.tables[k]||[]).length;}):null});})'
+      + '.withFailureHandler(function(e){document.getElementById("out").textContent="FAIL "+(e&&e.message?e.message:"(empty)")+" | "+JSON.stringify(e);})'
+      + '.getExecutionBootstrap();'
+      + '</script>');
+  }
   if (clean_(params.board) === '1') {
     return HtmlService.createTemplateFromFile('board').evaluate()
       .setTitle('Papan Organisasi & Tugasan — PPS GGN')
