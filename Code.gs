@@ -220,7 +220,9 @@ function getExecutionBootstrap() {
     user: { email: identity.email, role: person.role, department: person.department, displayName: person.displayName },
     legacyProjects: readLegacyProjects_(ss),
     tables: Object.keys(SHEETS_).reduce(function(result, name) {
-      result[name] = readTable_(ss.getSheetByName(name));
+      // AuditLog is large and never used by the UI; leaving it out keeps the
+      // google.script.run payload well under the serialisation limit.
+      if (name !== 'AuditLog') result[name] = readTable_(ss.getSheetByName(name));
       return result;
     }, {})
   });
