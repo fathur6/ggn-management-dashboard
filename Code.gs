@@ -87,6 +87,12 @@ function doGet(event) {
   const access = resolveAccess_();
   if (!access.ok) return renderAccessDenied_(access);
   const params = (event && event.parameter) || {};
+  if (clean_(params.diag) === '1') {
+    let payload;
+    try { payload = { ok: true, result: getExecutionBootstrap() }; }
+    catch (error) { payload = { ok: false, message: String(error && error.message || error), stack: String(error && error.stack || '').slice(0, 1500) }; }
+    return HtmlService.createHtmlOutput('<pre id="diag">' + escapeHtml_(JSON.stringify(payload, null, 1).slice(0, 6000)) + '</pre>');
+  }
   if (clean_(params.board) === '1') {
     return HtmlService.createTemplateFromFile('board').evaluate()
       .setTitle('Papan Organisasi & Tugasan — PPS GGN')
