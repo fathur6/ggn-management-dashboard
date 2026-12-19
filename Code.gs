@@ -1325,6 +1325,7 @@ function getOperationalTaskDetail(taskId) {
   return response_({
     task: jsonSafe_(view),
     checklist: jsonSafe_(checklistRows_(ss, taskId).map(function(entry) { return checklistView_(entry, peopleNameMap_(ss)); })),
+    links: jsonSafe_(taskLinks_(ss, taskId)),
     comments: comments.map(function(comment) {
       return {
         commentId: comment.commentId, authorName: comment.authorNameSnapshot, authorPosition: comment.authorPositionSnapshot,
@@ -1738,6 +1739,94 @@ function clearOrgNodeLayout(nodeId) {
   if (!target) return response_({ removed: false });
   sheet.deleteRow(target.row);
   return response_({ removed: true });
+}
+
+/* ------------------------------------------------------------------ *
+ * Task attachment links (Google Drive / OneDrive / any https URL)
+ * ------------------------------------------------------------------ */
+
+const TASK_LINKS_HEADERS_ = ['linkId', 'taskId', 'title', 'url', 'addedBy', 'addedAt'];
+
+function ensureTaskLinksSheet_(ss) {
+  let sheet = ss.getSheetByName('OpTaskLinks');
+  if (!sheet) {
+    sheet = ss.insertSheet('OpTaskLinks');
+    sheet.getRange(1, 1, 1, TASK_LINKS_HEADERS_.length).setValues([TASK_LINKS_HEADERS_]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function taskLinks_(ss, taskId) {
+  const sheet = ss.getSheetByName('OpTaskLinks');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; })
+    .filter(function(entry) { return clean_(entry.record.taskId) === clean_(taskId); })
+    .map(function(entry) {
+      return { linkId: entry.record.linkId, title: entry.record.title, url: entry.record.url, addedBy: entry.record.addedBy, addedAt: entry.record.addedAt };
+    });
+}
+
+function cleanLinkUrl_(value) {
+  const url = clean_(value);
+  if (!url) throw new Error('URL diperlukan.');
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new Error('URL mesti bermula dengan http:// atau https://');
+  if (url.length > 2000) throw new Error('URL terlalu panjang.');
+  return url;
+}
+
+function addTaskLink(payload) {
+  payload = payload || {};
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const taskId = required_(payload.taskId, 'taskId');
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  assertTaskParticipant_(view, context);
+  if (clean_(task.recordState) === 'CANCELLED') throw new Error('Tugasan dibatalkan; pautan tidak diterima.');
+  const url = cleanLinkUrl_(payload.url);
+  const title = clean_(payload.title).slice(0, 200) || url.replace(/^https?:\/\//, '').split('/')[0];
+  const sheet = ensureTaskLinksSheet_(ss);
+  const record = { linkId: newId_('LINK'), taskId: taskId, title: title, url: url, addedBy: context.identity.email, addedAt: now_() };
+  sheet.appendRow(TASK_LINKS_HEADERS_.map(function(h) { return record[h]; }));
+  writeAudit_(ss, 'OperationalTask', taskId, 'LINK_ADDED', '', '', context.identity, { linkId: record.linkId, url: url });
+  return response_({ link: record });
+}
+
+function deleteTaskLink(payload) {
+  payload = payload || {};
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const taskId = required_(payload.taskId, 'taskId');
+  const linkId = required_(payload.linkId, 'linkId');
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  const isManager = context.role === 'PPS_ADMIN';
+  const sheet = ss.getSheetByName('OpTaskLinks');
+  if (!sheet) throw new Error('Pautan tidak dijumpai.');
+  const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+  const target = rows.filter(function(e) { return clean_(e.record.linkId) === clean_(linkId) && clean_(e.record.taskId) === clean_(taskId); })[0];
+  if (!target) throw new Error('Pautan tidak dijumpai.');
+  const canDelete = view.isIssuer || isManager || clean_(target.record.addedBy).toLowerCase() === context.identity.email;
+  if (!canDelete) throw new Error('Hanya penambah pautan, pemberi arahan atau PPS Admin boleh memadam pautan ini.');
+  sheet.deleteRow(target.row);
+  writeAudit_(ss, 'OperationalTask', taskId, 'LINK_REMOVED', '', '', context.identity, { linkId: linkId });
+  return response_({ removed: true });
+}
+
+function getTaskLinks(taskId) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const task = orgFind_(loadOperationalTasks_(ss), 'taskId', required_(taskId, 'taskId'));
+  if (!task) throw new Error('Tugasan tidak dijumpai.');
+  const view = taskView_(task, { email: context.identity.email }, {});
+  assertTaskParticipant_(view, context);
+  return response_({ links: jsonSafe_(taskLinks_(ss, taskId)) });
 }
 
 /* ------------------------------------------------------------------ *

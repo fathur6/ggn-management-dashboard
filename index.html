@@ -2881,6 +2881,7 @@
                 detail={taskDetail}
                 projects={projects}
                 role={data.user.role}
+                meEmail={data.user.email}
                 onClose={function () { setTaskDetail(null); }}
                 onRefresh={async function () { await refresh(); const fresh = await callServer("getOperationalTaskDetail", taskDetail.task.taskId); setTaskDetail(fresh); }}
               />
@@ -3263,7 +3264,7 @@
         );
       }
 
-      function OrgTaskDrawer({ detail, projects, role, onClose, onRefresh }) {
+      function OrgTaskDrawer({ detail, projects, role, meEmail, onClose, onRefresh }) {
         const task = detail.task;
         const [progress, setProgress] = useState(task.progress);
         const [note, setNote] = useState("");
@@ -3273,6 +3274,10 @@
         const [reason, setReason] = useState("");
         const [attachments, setAttachments] = useState([]);
         const [uploading, setUploading] = useState(false);
+        const [linkOpen, setLinkOpen] = useState(false);
+        const [linkTitle, setLinkTitle] = useState("");
+        const [linkUrl, setLinkUrl] = useState("");
+        const [linkBusy, setLinkBusy] = useState(false);
         const [editing, setEditing] = useState(null);
         const [savingEdit, setSavingEdit] = useState(false);
         const [newItem, setNewItem] = useState("");
@@ -3319,6 +3324,7 @@
 
         const canUpdate = task.isRecipient || role === "PPS_ADMIN";
         const checklist = detail.checklist || [];
+        const links = detail.links || [];
 
         return (
           <Drawer title={task.taskCode} onClose={onClose}>
@@ -3416,71 +3422,71 @@
 
             {task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
               <section className="mt-4 rounded-xl border border-slate-200 p-3">
-                <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
-                <div className="mt-2 flex items-center gap-3">
-                  <input type="range" min="0" max="99" value={progress} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
-                  <span className="w-10 text-right font-mono text-xs font-bold">{progress}%</span>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold">Lampiran ({attachments.length + links.length})</h3>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={function () { setLinkOpen(!linkOpen); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700">+ Pautan</button>
+                  <label className={"cursor-pointer rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white " + (uploading ? "opacity-50" : "")}>
+                    {uploading ? "Memuat naik..." : "+ Fail"}
+                    <input type="file" className="hidden" onChange={uploadFile} disabled={uploading} />
+                  </label>
                 </div>
-                <div className="mt-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
-                    <p className="text-[10px] text-slate-400">Semua pengguna boleh tambah &amp; tandakan</p>
+              </div>
+              {linkOpen && (
+                <form
+                  onSubmit={async function (event) {
+                    event.preventDefault();
+                    setLinkBusy(true); setError("");
+                    try {
+                      await callServer("addTaskLink", { taskId: task.taskId, title: linkTitle, url: linkUrl });
+                      setLinkTitle(""); setLinkUrl(""); setLinkOpen(false);
+                      await onRefresh();
+                    } catch (err) { setError(friendlyError(err.message)); }
+                    finally { setLinkBusy(false); }
+                  }}
+                  className="mt-2 space-y-2 rounded-lg bg-slate-50 p-2"
+                >
+                  <input value={linkTitle} onChange={function (e) { setLinkTitle(e.target.value); }} placeholder="Tajuk pautan (pilihan)" className="field" />
+                  <input value={linkUrl} onChange={function (e) { setLinkUrl(e.target.value); }} placeholder="https://drive.google.com/... atau https://1drv.ms/..." className="field" required />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={function () { setLinkOpen(false); }} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600">Batal</button>
+                    <button disabled={linkBusy} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{linkBusy ? "Menyimpan..." : "Simpan pautan"}</button>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2 px-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                    <span className="w-4">Siap</span>
-                    <span className="min-w-0 flex-1">Item</span>
-                    <span className="w-40 text-right">Dilengkapkan oleh</span>
-                    <span className="w-10" />
-                  </div>
-                  <ul className="mt-1 space-y-1">
-                    {checklist.map(function (item) {
-                      return (
-                        <li key={item.itemId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
-                          <input type="checkbox" className="w-4" checked={item.done} disabled={checklistBusy}
-                            onChange={async function (e) {
-                              setChecklistBusy(true);
-                              try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, done: e.target.checked }); await onRefresh(); }
-                              catch (err) { setError(friendlyError(err.message)); }
-                              finally { setChecklistBusy(false); }
-                            }} />
-                          <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
-                          <span className="w-40 truncate text-right text-[10px] text-slate-500" title={item.doneByName || ""}>
-                            {item.done ? (item.doneByName || item.doneBy || "—") : "—"}
-                          </span>
-                          <button type="button" disabled={checklistBusy} onClick={async function () {
-                            setChecklistBusy(true);
-                            try { await callServer("deleteChecklistItem", { taskId: task.taskId, itemId: item.itemId }); await onRefresh(); }
+                </form>
+              )}
+              <ul className="mt-2 space-y-1.5">
+                {attachments.map(function (item) {
+                  return (
+                    <li key={item.fileId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[11px] font-bold text-cobalt underline">{item.fileName}</a>
+                      <span className="text-[10px] text-slate-500">{Math.max(1, Math.round(Number(item.size || 0) / 1024))} KB</span>
+                      {(task.isIssuer || role === "PPS_ADMIN") && (
+                        <button onClick={function () { removeAttachment(item.fileId); }} className="text-[10px] font-bold text-rose-600">Padam</button>
+                      )}
+                    </li>
+                  );
+                })}
+                {links.map(function (item) {
+                  const canDelete = task.isIssuer || role === "PPS_ADMIN" || (item.addedBy && item.addedBy.toLowerCase() === String(meEmail || "").toLowerCase());
+                  return (
+                    <li key={item.linkId} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[11px] font-bold text-cobalt underline">{item.title || item.url}</a>
+                      <span className="text-[10px] text-slate-500">Pautan</span>
+                      {canDelete && (
+                        <button
+                          onClick={async function () {
+                            try { await callServer("deleteTaskLink", { taskId: task.taskId, linkId: item.linkId }); await onRefresh(); }
                             catch (err) { setError(friendlyError(err.message)); }
-                            finally { setChecklistBusy(false); }
-                          }} className="w-10 text-[10px] font-bold text-rose-600">Padam</button>
-                        </li>
-                      );
-                    })}
-                    {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-2 text-center text-[11px] text-slate-400">Belum ada item checklist.</li>}
-                  </ul>
-                  <div className="mt-1.5 flex gap-2">
-                    <input value={newItem} onChange={function (e) { setNewItem(e.target.value); }} placeholder="Tambah item checklist" className="field" />
-                    <button type="button" disabled={checklistBusy || !newItem.trim()} onClick={async function () {
-                      setChecklistBusy(true);
-                      try { await callServer("addChecklistItem", { taskId: task.taskId, text: newItem.trim() }); setNewItem(""); await onRefresh(); }
-                      catch (err) { setError(friendlyError(err.message)); }
-                      finally { setChecklistBusy(false); }
-                    }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tambah</button>
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
-                  {(task.isRecipient || role === "PPS_ADMIN") && (!task.assignment || !task.assignment.acknowledgedAt) ? (
-                    <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
-                  ) : null}
-                  {(task.isRecipient || role === "PPS_ADMIN") ? (
-                    <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
-                  ) : null}
-                  {task.isIssuer || role === "PPS_ADMIN" ? (
-                    <button disabled={busy} onClick={function () { const text = window.prompt("Sebab pembatalan:", ""); if (text) act(async function () { await callServer("cancelOperationalTask", task.taskId, text, task.version); }); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">Batal tugasan</button>
-                  ) : null}
-                </div>
-              </section>
+                          }}
+                          className="text-[10px] font-bold text-rose-600"
+                        >Padam</button>
+                      )}
+                    </li>
+                  );
+                })}
+                {!attachments.length && !links.length && <li className="text-[11px] text-slate-400">Belum ada lampiran. Muat naik fail (dikongsi dengan pemberi, penerima &amp; pps@unisza.edu.my) atau tambah pautan Google Drive / OneDrive.</li>}
+              </ul>
+            </section>
             )}
 
             {role === "PPS_ADMIN" && task.status === "COMPLETED" && (
