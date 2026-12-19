@@ -93,6 +93,21 @@ function doGet(event) {
     catch (error) { payload = { ok: false, message: String(error && error.message || error), stack: String(error && error.stack || '').slice(0, 1500) }; }
     return HtmlService.createHtmlOutput('<pre id="diag">' + escapeHtml_(JSON.stringify(payload, null, 1).slice(0, 6000)) + '</pre>');
   }
+  if (clean_(params.diag) === 'size2') {
+    let out;
+    try {
+      const ss = openExecutionSpreadsheet_();
+      const line = function(name) {
+        const rows = readTable_(ss.getSheetByName(name));
+        return name + '=' + rows.length + '/' + JSON.stringify(rows).length;
+      };
+      const parts = Object.keys(SHEETS_).map(line);
+      const legacy = readLegacyProjects_(ss);
+      parts.push('Legacy=' + legacy.length + '/' + JSON.stringify(legacy).length);
+      out = parts.join(' | ');
+    } catch (error) { out = 'ERR ' + String(error && error.message || error); }
+    return HtmlService.createHtmlOutput('<pre>' + escapeHtml_(out) + '</pre>');
+  }
   if (clean_(params.diag) === 'size') {
     let out;
     try {
