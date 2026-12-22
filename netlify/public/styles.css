@@ -5,8 +5,10 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
 
 .mobile-admin{display:none}@media(max-width:760px){.mobile-admin{display:block;font-size:10px;font-weight:700;color:var(--accent)}}
 
-.status-strip{display:grid;grid-template-columns:1fr 1.36fr 1fr;max-width:440px;margin-top:9px;gap:2px;border-radius:8px;overflow:hidden;container-type:inline-size}
-.zone{display:flex;align-items:center;justify-content:center;gap:5px;background:#101010;color:white;font:600 12px/1.25 system-ui;padding:7px 1px;overflow-wrap:normal}
+.status-strip{display:flex;max-width:440px;margin-top:9px;gap:2px;container-type:inline-size;--task-unit:96px}
+.zone{display:flex;align-items:center;justify-content:center;gap:5px;background:#101010;color:white;font:600 12px/1.25 system-ui;padding:7px 6px;overflow-wrap:normal;white-space:nowrap;min-width:max-content;flex:0 1 calc(var(--task-count,0)*var(--task-unit))}
+.zone[data-count="0"]{flex:0 0 auto}
+.zone:first-child{border-radius:8px 0 0 8px}.zone:last-child{border-radius:0 8px 8px 0}
 .zone b{font-size:15px;font-variant-numeric:tabular-nums}
 .zone:nth-child(2){background:#bc2338}.zone:last-child{background:#08754b}
 @container(max-width:305px){.zone{flex-direction:column;gap:1px;font-size:clamp(9px,4.5cqi,11px)}}
