@@ -123,3 +123,8 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
   .brand .logo{font-size:21px}
   .pps-header-logo{width:86px}
 }
+
+/* Consistent vector navigation icons, including active and dark themes. */
+.nav-icon{display:grid;place-items:center;width:24px;height:24px;flex:0 0 24px;line-height:1}
+.nav-icon svg{display:block;width:22px;height:22px;overflow:visible}
+@media(max-width:760px){.nav-icon svg{width:24px;height:24px}}
