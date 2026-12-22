@@ -145,7 +145,10 @@ function statusStrip(tasks){
   const open=tasks.filter(active);
   const counts=[open.length,open.filter(t=>t.deadlineHealth==='OVERDUE').length,tasks.filter(done).length];
   ['Aktif','Tertunggak','Siap'].forEach((label,i)=>{
-    strip.append(append(el('span','zone'),el('b','',counts[i]),el('span','',label)));
+    const zone=append(el('span','zone'),el('b','',counts[i]),el('span','',label));
+    zone.dataset.count=String(counts[i]);
+    zone.style.setProperty('--task-count',String(counts[i]));
+    strip.append(zone);
   });
   return strip;
 }
