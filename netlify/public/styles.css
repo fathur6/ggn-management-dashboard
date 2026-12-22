@@ -89,3 +89,37 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
   .pps-activity .metric{padding:11px}
   .personal-summary{margin:0 0 12px}
 }
+
+/* Official PPS branding: original transparent artwork, light/dark variants. */
+.brand{min-width:0;flex:1 1 auto;gap:12px}
+.brand .logo{flex:none}
+.pps-header-logo{display:block;width:150px;max-width:100%;height:auto;aspect-ratio:2.68;object-fit:cover;object-position:center 54%;border-left:1px solid #527076;padding-left:10px;min-width:0}
+.top-actions{flex:0 0 auto}
+.pps-login-brand{margin:0 auto 17px;width:min(100%,280px)}
+.pps-login-logo{display:block;width:100%;height:auto;aspect-ratio:2.5;object-fit:cover;object-position:center 54%}
+.pps-logo-night{display:none}
+.dark .pps-logo-day{display:none}
+.dark .pps-logo-night{display:block}
+.sidebar-stack{min-width:0}
+.pps-motto{display:flex;margin:20px 8px 0;justify-content:center;align-items:center}
+.pps-motto img{width:min(100%,180px);height:auto;display:block;object-fit:contain}
+.dark .pps-motto img{filter:invert(1)}
+@media(min-width:761px){
+  .sidebar-stack{position:sticky;top:14px;display:flex;flex-direction:column;max-height:calc(100dvh - 28px);overflow-y:auto;scrollbar-width:thin}
+  .sidebar-stack .navigation{position:static;flex:none}
+}
+@media(max-width:760px){
+  .brand{gap:8px}
+  .brand .logo{font-size:24px}
+  .pps-header-logo{width:clamp(82px,26vw,126px);padding-left:5px}
+  .work-grid{display:flex;flex-direction:column;gap:12px}
+  .sidebar-stack{display:contents}
+  .content-panel{order:1;width:100%}
+  .pps-motto{order:2;width:100%;margin:5px 0 0;padding:6px 0 0}
+  .pps-motto img{width:105px}
+  .pps-login-brand{width:min(100%,240px)}
+}
+@media(max-width:350px){
+  .brand .logo{font-size:21px}
+  .pps-header-logo{width:86px}
+}

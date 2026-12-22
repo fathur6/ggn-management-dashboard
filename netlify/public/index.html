@@ -12,14 +12,14 @@
 <body>
 <header class="top">
   <div class="top-inner">
-    <a class="brand" href="/" aria-label="GGN Tugasan PPS"><span class="logo">GGN<span>.</span></span><span class="brand-label">PPS UniSZA</span></a>
+    <a class="brand" href="/" aria-label="GGN Tugasan PPS — UniSZA Graduate School"><span class="logo">GGN<span>.</span></span><img class="pps-header-logo" src="/pps-logo-light.png" alt="UniSZA Graduate School" width="150" height="56" fetchpriority="high"></a>
     <div class="top-actions"><button id="theme" class="icon-button" type="button" aria-label="Tukar tema">◐</button><button id="signout" class="ghost" type="button" hidden>Keluar</button></div>
   </div>
 </header>
 <main class="shell">
   <section id="login" class="login">
     <div class="login-card">
-      <div class="login-mark" aria-hidden="true">G<span>.</span></div>
+      <div class="pps-login-brand"><img class="pps-login-logo pps-logo-day" src="/pps-logo-dark.png" alt="UniSZA Graduate School" width="280" height="112" fetchpriority="high"><img class="pps-login-logo pps-logo-night" src="/pps-logo-light.png" alt="UniSZA Graduate School" width="280" height="112"></div>
       <p class="eyebrow">Pusat Pengajian Siswazah</p>
       <h1>Tugasan PPS</h1>
       <p>Akses tugasan, semak kemajuan dan bekerjasama dalam satu ruang kerja.</p>
@@ -45,6 +45,7 @@
       </div>
     </section>
     <div class="work-grid">
+      <aside class="sidebar-stack">
       <nav id="main-nav" class="navigation" aria-label="Navigasi utama">
         <button type="button" data-page="tasks" aria-current="page"><span class="nav-icon">▤</span><span>Tugasan</span></button>
         <button type="button" data-page="org"><span class="nav-icon">◇</span><span>Organisasi</span></button>
@@ -52,6 +53,8 @@
         <button type="button" data-page="archive"><span class="nav-icon">✓</span><span>Arkib</span></button>
         <a id="admin-link" href="https://go.ggnpps.workers.dev/task-dashboard" target="_blank" rel="noopener noreferrer">Aplikasi penuh ↗</a>
       </nav>
+      <figure class="pps-motto"><img src="/pps-motto.png" alt="Moto UniSZA Graduate School" width="180" height="162" loading="lazy"></figure>
+      </aside>
       <section class="content-panel" id="main-content">
         <div id="task-view">
           <div class="section-head"><div><h2 id="list-title">Tugasan saya</h2><p class="small" id="list-count"></p></div></div>
