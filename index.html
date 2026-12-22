@@ -1774,7 +1774,7 @@
               openPreview(r.html, "Pratonton digest");
             } else if (action === "deanSend") {
               const r = await callServer("sendWeeklyDeanReport", true);
-              setResult(r.skipped ? "Laporan Dekan dilangkau: " + r.reason : "Laporan Dekan dihantar melalui pps@unisza.edu.my kepada " + (r.recipients || []).join(", ") + " (" + (r.counts ? r.counts.total : 0) + " tugasan).");
+              setResult(r.skipped ? "Laporan Dekan dilangkau: " + r.reason : "Laporan Dekan dihantar melalui pps@unisza.edu.my kepada " + (r.recipients || []).join(", ") + " (" + (r.counts ? r.counts.total : 0) + " tugasan: " + (r.counts ? r.counts.completed : 0) + " disiapkan, " + (r.counts ? r.counts.overdue : 0) + " lewat, " + (r.counts ? r.counts.planned : 0) + " dirancang).");
             } else if (action === "deanPreview") {
               const r = await callServer("previewDeanWeeklyReport");
               openPreview(r.html, "Pratonton laporan Dekan");
@@ -1793,7 +1793,7 @@
         return (
           <div className="mb-3 rounded-xl border border-slate-200 p-3">
             <p className="text-xs font-bold">Digest e-mel tugasan &amp; laporan mingguan Dekan</p>
-            <p className="mt-1 text-[11px] text-slate-500">Semua emel dihantar melalui <strong>pps@unisza.edu.my</strong> dengan butang <strong>Quick Dashboard</strong>, <strong>Full Dashboard</strong> dan <strong>GGN·Pulse Apps</strong>. Digest harian: <strong>Ahad–Khamis 8:30 pagi</strong>. Laporan Dekan: <strong>setiap Khamis 4:30 petang</strong>, tanpa mengira status tugasan (semua tugas diterbitkan). Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
+            <p className="mt-1 text-[11px] text-slate-500">Semua emel dihantar melalui <strong>pps@unisza.edu.my</strong> (akaun pelaksana <strong>pps_tdakademik@unisza.edu.my</strong>) dengan butang <strong>Quick Dashboard</strong>, <strong>Full Dashboard</strong> dan <strong>GGN·Pulse Apps</strong>. Digest harian: <strong>Ahad–Khamis 8:30 pagi</strong>. Laporan Dekan: <strong>setiap Khamis 4:30 petang</strong> — laporan mingguan kepada Dekan tentang tugasan <strong>Disiapkan</strong>, <strong>Lewat</strong> dan <strong>Dirancang</strong>, dihantar setiap minggu. Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
             <div className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600">
               {statusError && <p className="text-rose-600">{statusError}</p>}
               {status && status.triggersError && <p className="text-rose-600">Status trigger tidak dapat dibaca: {status.triggersError}</p>}
@@ -1801,7 +1801,7 @@
               {status && (
                 <>
                   <p>Penghantar: <strong>{status.mailFrom}</strong> · {status.mailAliasReady ? <span className="font-bold text-emerald-700">alias sedia</span> : <span className="font-bold text-amber-700">alias Gmail belum didaftarkan</span>}</p>
-                  {!status.mailAliasReady && <p className="text-amber-700">Tambah <strong>pps@unisza.edu.my</strong> di Gmail → Settings → Accounts and Import → "Send mail as" dan sahkan kod; kemudian jalankan <code className="rounded bg-white px-1">getMailSenderStatus</code> di editor Apps Script untuk kebenaran Gmail.</p>}
+                  {!status.mailAliasReady && <p className="text-amber-700">Pastikan alias <strong>pps@unisza.edu.my</strong> sedia pada akaun pelaksana (<strong>pps_tdakademik@unisza.edu.my</strong>) dan beri kebenaran Gmail + script.scriptapp melalui editor Apps Script (jalankan <code className="rounded bg-white px-1">getMailSenderStatus</code> dan <code className="rounded bg-white px-1">installTaskDigestTrigger</code>).</p>}
                   <p>Trigger harian 8:30 pagi: <strong>{status.dailyTriggerInstalled ? "ada" : "tiada"}</strong> · Trigger laporan Dekan Khamis 4:30 petang: <strong>{status.deanTriggerInstalled ? "ada" : "tiada"}</strong></p>
                   <p>Penerima Dekan: <strong>{(status.deanRecipients || []).map(function (r) { return r.name + " (" + r.email + ")"; }).join(", ") || "tiada pelantikan Dekan aktif"}</strong></p>
                   <p>Terakhir: digest <strong>{status.lastDigestDate || "—"}</strong> · laporan Dekan <strong>{status.lastDeanReportDate || "—"}</strong></p>

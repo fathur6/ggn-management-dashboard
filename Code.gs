@@ -2557,7 +2557,7 @@ function buildModuleEmailHtml_(options) {
     + '</tr></table>'
     + '<h1 style="margin:6px 0 4px;font-size:20px;color:#15223a;">' + escapeHtml_(options.title || '') + '</h1>'
     + '<p style="margin:0 0 16px;color:#64748b;font-size:12px;">' + escapeHtml_(dateLabel) + '</p>'
-    + (options.greeting ? '<p style="margin:0 0 6px;font-size:14px;color:#15223a;">Hai <strong>' + escapeHtml_(options.greeting) + '</strong>,</p>' : '')
+    + (options.greeting ? '<p style="margin:0 0 6px;font-size:14px;color:#15223a;">' + escapeHtml_(options.greetingPrefix || 'Hai') + ' <strong>' + escapeHtml_(options.greeting) + '</strong>,</p>' : '')
     + (options.intro ? '<p style="margin:0;font-size:13px;color:#334155;">' + escapeHtml_(options.intro) + '</p>' : '')
     + (options.bodyHtml || '')
     + (options.footerNote ? '<p style="margin:18px 0 0;font-size:11px;color:#64748b;">' + escapeHtml_(options.footerNote) + '</p>' : '')
@@ -2618,6 +2618,16 @@ function escapeHtml_(value) {
   return clean_(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function digestShortDate_(value) {
+  if (!value) return '';
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    return Utilities.formatDate(value, 'Asia/Kuala_Lumpur', 'yyyy-MM-dd');
+  }
+  const text = clean_(value);
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : text.slice(0, 10);
+}
+
 function buildDigestTable_(rows, includeRecipient) {
   const th = 'padding:8px 10px;text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;';
   const head = '<tr style="background:#15223a;color:#ffffff;">'
@@ -2634,7 +2644,7 @@ function buildDigestTable_(rows, includeRecipient) {
     return '<tr style="' + style + 'border-bottom:1px solid #e2e8f0;">'
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + escapeHtml_(task.title) + '</strong><br><span style="color:#64748b;font-size:11px;">' + escapeHtml_(task.taskCode || '') + (task.departmentLabel ? ' · ' + escapeHtml_(task.departmentLabel) : '') + '</span></td>'
       + (includeRecipient ? '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(task.assignment ? task.assignment.recipientName : '') + '</td>' : '')
-      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;' + (overdue ? 'color:#b91c1c;font-weight:700;' : '') + '">' + escapeHtml_(task.dueDate || '—') + (task.dueTime ? ' ' + escapeHtml_(task.dueTime) : '') + '</td>'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;' + (overdue ? 'color:#b91c1c;font-weight:700;' : '') + '">' + escapeHtml_(task.dueDate || '—') + (task.dueTime ? ' ' + escapeHtml_(task.dueTime) : '') + (clean_(task.status).toUpperCase() === 'COMPLETED' && task.completedAt ? '<br><span style="color:#047857;font-size:10px;">Siap: ' + escapeHtml_(digestShortDate_(task.completedAt)) + '</span>' : '') + '</td>'
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(digestStatusLabel_(task)) + '</td>'
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + task.progress + '%</strong></td>'
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong style="color:' + healthColor + ';">' + escapeHtml_(digestHealthLabel_(task.deadlineHealth)) + '</strong></td>'
@@ -2805,45 +2815,47 @@ function buildDeanWeeklyReportHtml_(ss, recipientName) {
   const completed = published.filter(function(t) { return clean_(t.status) === 'COMPLETED'; });
   const active = published.filter(function(t) { return clean_(t.status) !== 'COMPLETED'; });
   const overdue = active.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
-  const ongoing = active.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
+  const planned = active.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
   const byDue = function(a, b) { return String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')); };
   overdue.sort(byDue);
-  ongoing.sort(byDue);
+  planned.sort(byDue);
   completed.sort(function(a, b) { return String(b.completedAt || '').localeCompare(String(a.completedAt || '')); });
   cancelled.sort(function(a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
 
-  const sections = [];
-  if (overdue.length) sections.push({ title: 'Tertunggak', tasks: overdue, includeRecipient: true });
-  if (ongoing.length) sections.push({ title: 'Aktif', tasks: ongoing, includeRecipient: true });
-  if (completed.length) sections.push({ title: 'Selesai', tasks: completed, includeRecipient: true });
-  if (cancelled.length) sections.push({ title: 'Dibatalkan', tasks: cancelled, includeRecipient: true });
-  const blocks = sections.map(function(section) {
-    return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(section.title)
-      + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + section.tasks.length + ')</span></h3>'
-      + buildDigestTable_(section.tasks, section.includeRecipient);
-  }).join('');
+  const sectionHtml = function(title, tasks, emptyText) {
+    const content = tasks.length
+      ? buildDigestTable_(tasks, true)
+      : '<p style="margin:6px 0 0;font-size:12px;color:#64748b;">' + escapeHtml_(emptyText) + '</p>';
+    return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(title)
+      + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + tasks.length + ')</span></h3>'
+      + content;
+  };
+  const blocks = sectionHtml('Telah Disiapkan', completed, 'Tiada tugasan yang telah disiapkan setakat ini.')
+    + sectionHtml('Lewat', overdue, 'Tiada tugasan lewat.')
+    + sectionHtml('Dirancang', planned, 'Tiada tugasan yang dirancang atau sedang berjalan.')
+    + (cancelled.length ? sectionHtml('Dibatalkan', cancelled, 'Tiada tugasan dibatalkan.') : '');
   const summary = buildDeanSummaryTiles_([
     { label: 'Jumlah', value: views.length },
-    { label: 'Aktif', value: active.length, color: '#2856d7' },
-    { label: 'Selesai', value: completed.length, color: '#047857' },
-    { label: 'Tertunggak', value: overdue.length, color: overdue.length ? '#b91c1c' : '#15223a' },
+    { label: 'Disiapkan', value: completed.length, color: '#047857' },
+    { label: 'Lewat', value: overdue.length, color: overdue.length ? '#b91c1c' : '#15223a' },
+    { label: 'Dirancang', value: planned.length, color: '#2856d7' },
     { label: 'Dibatalkan', value: cancelled.length, color: '#64748b' }
   ]);
-  const bodyHtml = summary + (blocks || '<p style="margin:18px 0 0;font-size:13px;color:#64748b;">Tiada tugasan direkodkan setakat ini.</p>');
   const html = buildModuleEmailHtml_({
     eyebrow: 'PPS GGN · Laporan Mingguan Dekan',
     title: 'Laporan Mingguan Tugasan Operasi',
+    greetingPrefix: 'Salam sejahtera',
     greeting: recipientName,
-    intro: 'Berikut ialah ringkasan semua tugasan operasi PPS GGN bagi minggu ini, tanpa mengira status tugasan.',
-    bodyHtml: bodyHtml,
-    footerNote: 'Laporan ini dihantar secara automatik setiap Khamis, 4:30 petang.'
+    intro: 'Berikut ialah laporan mingguan kepada Dekan bagi tugasan operasi PPS GGN: apa yang telah disiapkan, tugasan yang lewat, dan tugasan yang dirancang.',
+    bodyHtml: summary + blocks,
+    footerNote: 'Laporan mingguan ini dihantar secara automatik kepada Dekan setiap Khamis, 4:30 petang.'
   });
   return {
     html: html,
     total: views.length,
-    active: active.length,
     completed: completed.length,
     overdue: overdue.length,
+    planned: planned.length,
     cancelled: cancelled.length
   };
 }
@@ -2861,8 +2873,8 @@ function previewDeanWeeklyReport() {
     html: previewEmailHtml_(report.html),
     from: MODULE_MAIL_FROM_,
     to: recipients.map(function(r) { return r.email; }),
-    subject: '[GGN] Laporan Mingguan Tugasan PPS · ' + todayKey,
-    counts: { total: report.total, active: report.active, completed: report.completed, overdue: report.overdue, cancelled: report.cancelled }
+    subject: '[GGN] Laporan Mingguan Dekan · ' + todayKey,
+    counts: { total: report.total, completed: report.completed, overdue: report.overdue, planned: report.planned, cancelled: report.cancelled }
   });
 }
 
@@ -2890,13 +2902,13 @@ function sendWeeklyDeanReport(force) {
     writeAudit_(ss, 'DeanReport', todayKey, 'SKIPPED_NO_DEAN', '', '', context.identity, {});
     return response_({ sent: 0, skipped: true, reason: 'Tiada pelantikan Dekan aktif.' });
   }
-  const subject = '[GGN] Laporan Mingguan Tugasan PPS · ' + todayKey;
+  const subject = '[GGN] Laporan Mingguan Dekan · ' + todayKey;
   let sent = 0;
   let lastError = '';
   let counts = null;
   recipients.forEach(function(recipient) {
     const report = buildDeanWeeklyReportHtml_(ss, recipient.name);
-    counts = { total: report.total, active: report.active, completed: report.completed, overdue: report.overdue, cancelled: report.cancelled };
+    counts = { total: report.total, completed: report.completed, overdue: report.overdue, planned: report.planned, cancelled: report.cancelled };
     try {
       sendModuleMail_({ to: recipient.email, subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
       sent += 1;
