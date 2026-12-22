@@ -246,13 +246,16 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
    will execute the e-mail code (ideally the owner account, with triggers
    recreated there), otherwise web-app calls fail with `You do not have
    permission to call GmailApp... / ScriptApp...`.
-3. Add **pps@unisza.edu.my** as a Gmail **Send mail as** alias on that executing
-   account: Gmail → Settings → Accounts and Import → "Send mail as" → Add
-   another email address, name **PPS GGN**, verify the confirmation link sent
-   to the pps@ mailbox. All module e-mail now uses
-   `GmailApp.sendEmail(..., { from: 'pps@unisza.edu.my', replyTo: 'pps@unisza.edu.my' })`
-   and will refuse to send (AuditLog `DIGEST_FAILED` / `EMAIL_FAILED`) until
-   the alias is present, rather than silently falling back to the deployer.
+3. **pps@ send-as alias:** confirmed 2026-12-23 that the owner account
+   `pps_tdakademik@unisza.edu.my` already has **UniSZA Graduate School
+   <pps@unisza.edu.my>** in Gmail "Send mail as". All module e-mail is sent
+   from that executing account as `pps@unisza.edu.my` ("PPS GGN", reply-to
+   `pps@unisza.edu.my`) via
+   `GmailApp.sendEmail(..., { from: 'pps@unisza.edu.my', replyTo: 'pps@unisza.edu.my' })`.
+   If the alias is missing on the executing account, sending fails loudly
+   (AuditLog `DIGEST_FAILED` / `EMAIL_FAILED`) rather than falling back to the
+   deployer. The pending alias started on fathurrahman's Gmail is not needed
+   and should be removed once owner execution is active.
 4. Run `getMailSenderStatus()` in the Apps Script editor once (as that account)
    and approve the new **Gmail** permission (`https://mail.google.com/`); the
    log prints the alias list and `aliasReady: true`.
@@ -283,17 +286,24 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
   The plain-text fallback keeps the URLs on separate lines for text-only
   clients; the preview functions swap the cid for a data URI so the logo
   shows in the preview tab.
-- **Weekly Dean report**: `sendWeeklyDeanReport(force)` runs every **Thursday
-  4:30 pm Asia/Kuala_Lumpur** (`onWeekDay(THURSDAY).atHour(16).nearMinute(30)`),
-  sent **regardless of task status**. It lists all non-draft tasks grouped
-  into Tertunggak / Aktif / Selesai / Dibatalkan with a counts strip
-  (Jumlah, Aktif, Selesai, Tertunggak, Dibatalkan), recipient and department.
-  Recipient is resolved dynamically from the active **DEAN** appointment —
-  verified as **Prof. Madya Dr. Is. Mutia Sobihah binti Abd Halim
-  <mutiasobihah@unisza.edu.my>**. De-duplicates per Thursday via
-  `LAST_DEAN_REPORT_DATE`; `force=true` bypasses day/duplicate checks.
-  `previewDeanWeeklyReport()` (admin) returns HTML/counts/recipient without
-  sending.
+- **Weekly Dean report (v47)**: `sendWeeklyDeanReport(force)` runs every
+  **Thursday 4:30 pm Asia/Kuala_Lumpur**
+  (`onWeekDay(THURSDAY).atHour(16).nearMinute(30)`), sent **every week
+  regardless of task status**. It is an executive report addressed to the
+  Dean ("Salam sejahtera"), **not** a staff task reminder:
+  - **Telah Disiapkan** — completed tasks, with `Siap: yyyy-MM-dd` under the
+    due date.
+  - **Lewat** — overdue active tasks.
+  - **Dirancang** — planned/ongoing tasks not yet due, sorted by due date.
+  - **Dibatalkan** — shown only if any cancelled tasks exist.
+  Each section always renders with an empty-state line; the counts strip
+  shows Jumlah / Disiapkan / Lewat / Dirancang / Dibatalkan. Subject:
+  `[GGN] Laporan Mingguan Dekan · <date>`. Recipient is resolved dynamically
+  from the active **DEAN** appointment — verified as **Prof. Madya Dr. Is.
+  Mutia Sobihah binti Abd Halim <mutiasobihah@unisza.edu.my>**. De-duplicates
+  per Thursday via `LAST_DEAN_REPORT_DATE`; `force=true` bypasses day/duplicate
+  checks. `previewDeanWeeklyReport()` (admin) returns HTML/counts/recipient
+  without sending.
 - **Duty-day bug fixed**: trigger handlers receive an event object, so
   `sendDailyTaskDigest(force)` previously treated it as truthy `force=true` and
   skipped the workday/duplicate guards. Both handlers now require
@@ -304,20 +314,21 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
   both the daily digest and the weekly Dean report plus a combined
   "Pasang / semak trigger" action.
 
-**Live status 2026-12-22 (v46)**: code deployed; Dean recipient resolved as
-above; previews generated. In the editor signed in as fathurrahman (Editor),
-Gmail + script.scriptapp scopes were granted, `getMailSenderStatus` ran
-(aliases returned but `aliasReady: false`), and `installTaskDigestTrigger`
-created the weekly Dean trigger (`createdDean: true`; both triggers now
-exist, owned by fathurrahman, last daily run 2026-12-22 08:24 MYT). A pending
-Gmail send-as entry `PPS GGN <pps@unisza.edu.my>` (unverified) was started on
-fathurrahman and the confirmation e-mail sent to pps@ — the link must be
-clicked from the pps@ mailbox. Still outstanding: the *web app* executes as
-the owner `pps_tdakademik@unisza.edu.my`, which has not yet granted the new
-Gmail/script.scriptapp scopes nor configured the pps@ alias. Recommended:
-consolidate execution under the owner account (authorise scopes + add pps@
-alias there, delete/recreate triggers under that account) or complete the
-same steps on both accounts.
+**Live status 2026-12-23 (v47)**: Dean report redesigned as the weekly
+Disiapkan/Lewat/Dirancang executive report. Owner account
+`pps_tdakademik@unisza.edu.my` already has the `pps@unisza.edu.my` send-as
+alias; editor permission granted to fathurrahman@unisza.edu.my. In the
+previous session (editor as fathurrahman) Gmail + script.scriptapp scopes
+were granted and two triggers were installed under fathurrahman
+(`sendDailyTaskDigest` last run 2026-12-22 08:24 MYT, `sendWeeklyDeanReport`
+created 2026-12-22 22:37 MYT). **Still pending:** the web app executes as the
+owner `pps_tdakademik@unisza.edu.my`, which must sign in to the Apps Script
+editor once and approve the Gmail + script.scriptapp scopes; then delete the
+fathurrahman-owned triggers and rerun `installTaskDigestTrigger` as the owner
+so both triggers execute under `pps_tdakademik` and send via its pps@ alias.
+Until then web-app `getDigestStatus` shows permission errors and web-app
+notification e-mails fail (logged as `EMAIL_FAILED`), and the
+fathurrahman-owned triggers will not have a verified pps@ alias.
 
 ## Daily digest
 
