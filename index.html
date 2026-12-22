@@ -148,6 +148,15 @@
        * ------------------------------------------------------------------ */
       function friendlyError(message) {
         const text = String(message || "");
+        if (/GmailApp|mail\.google\.com|permission to call Gmail/i.test(text)) {
+          return "Ciri e-mel memerlukan kebenaran Gmail. PPS Admin perlu buka editor Apps Script, jalankan getMailSenderStatus (atau mana-mana fungsi) dan tekan Allow, kemudian cuba lagi.";
+        }
+        if (/ScriptApp|script\.scriptapp|permission to call ScriptApp/i.test(text)) {
+          return "Ciri trigger memerlukan kebenaran Apps Script (script.scriptapp). PPS Admin perlu buka editor Apps Script dan jalankan installTaskDigestTrigger, kemudian cuba lagi.";
+        }
+        if (/DriveApp|googleapis\.com\/auth\/drive/i.test(text)) {
+          return "Ciri lampiran memerlukan kebenaran Google Drive. PPS Admin perlu buka editor Apps Script dan jalankan mana-mana fungsi sekali untuk memberi kebenaran, kemudian cuba lagi.";
+        }
         if (/do(es)? not have permission|you need permission|permission to access|access denied|not authorised|not authorized/i.test(text)) {
           return "Ruang kerja tidak dapat membaca spreadsheet database. Biasanya akaun deployer kehilangan akses Editor pada fail itu — hubungi PPS Admin, kemudian muat semula.";
         }
