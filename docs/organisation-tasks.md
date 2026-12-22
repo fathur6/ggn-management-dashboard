@@ -238,24 +238,32 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
 ### Enabling the digest (updated 2026-12-22)
 
 1. `setDigestSetting(true)` → `NOTIFY_EMAIL=on` (done).
-2. Add **pps@unisza.edu.my** as a Gmail **Send mail as** alias on the deploying
-   account (fathurrahman@unisza.edu.my): Gmail → Settings → Accounts and
-   Import → "Send mail as" → Add another email address, name **PPS GGN**,
-   verify the code sent to pps@. All module e-mail now uses
+2. **Account ownership (important):** the Apps Script project owner / deploying
+   account is **pps_tdakademik@unisza.edu.my** ("Timbalan Dekan Akademik PPS");
+   fathurrahman@unisza.edu.my is only an Editor. The web app executes as
+   USER_DEPLOYING (owner), while installable triggers run as the account that
+   created them. New scopes must therefore be authorised by the account that
+   will execute the e-mail code (ideally the owner account, with triggers
+   recreated there), otherwise web-app calls fail with `You do not have
+   permission to call GmailApp... / ScriptApp...`.
+3. Add **pps@unisza.edu.my** as a Gmail **Send mail as** alias on that executing
+   account: Gmail → Settings → Accounts and Import → "Send mail as" → Add
+   another email address, name **PPS GGN**, verify the confirmation link sent
+   to the pps@ mailbox. All module e-mail now uses
    `GmailApp.sendEmail(..., { from: 'pps@unisza.edu.my', replyTo: 'pps@unisza.edu.my' })`
    and will refuse to send (AuditLog `DIGEST_FAILED` / `EMAIL_FAILED`) until
    the alias is present, rather than silently falling back to the deployer.
-3. Run `getMailSenderStatus()` in the Apps Script editor once and approve the
-   new **Gmail** permission (`https://mail.google.com/`); the log prints the
-   alias list and `aliasReady: true`.
-4. Run `installTaskDigestTrigger()` in the editor (approve `script.scriptapp`
+4. Run `getMailSenderStatus()` in the Apps Script editor once (as that account)
+   and approve the new **Gmail** permission (`https://mail.google.com/`); the
+   log prints the alias list and `aliasReady: true`.
+5. Run `installTaskDigestTrigger()` in the editor (approve `script.scriptapp`
    if prompted). It ensures both triggers exist and logs `aliasReady` plus
    the active Dean recipients:
    - daily digest `sendDailyTaskDigest` — every day 08:30 Asia/Kuala_Lumpur;
      the handler itself skips Friday/Saturday.
    - weekly Dean report `sendWeeklyDeanReport` — **Khamis 16:30
      Asia/Kuala_Lumpur**.
-5. `sendDigestTestMail('fathurrahman@unisza.edu.my')` or
+6. `sendDigestTestMail('fathurrahman@unisza.edu.my')` or
    `sendDeanReportTestMail('fathurrahman@unisza.edu.my')` sends a test copy
    without touching `LAST_DIGEST_DATE` / `LAST_DEAN_REPORT_DATE`.
 
@@ -296,12 +304,20 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
   both the daily digest and the weekly Dean report plus a combined
   "Pasang / semak trigger" action.
 
-**Live status 2026-12-22 (v45)**: code deployed; Dean recipient resolved as
-above; previews generated. Outstanding until the deploying account performs
-the editor steps: add the pps@ Gmail alias, approve Gmail + `script.scriptapp`
-scopes by running `getMailSenderStatus` then `installTaskDigestTrigger`. The
-daily trigger already exists (last run 2026-12-22 08:24 MYT); the weekly Dean
-trigger is created by that editor run.
+**Live status 2026-12-22 (v46)**: code deployed; Dean recipient resolved as
+above; previews generated. In the editor signed in as fathurrahman (Editor),
+Gmail + script.scriptapp scopes were granted, `getMailSenderStatus` ran
+(aliases returned but `aliasReady: false`), and `installTaskDigestTrigger`
+created the weekly Dean trigger (`createdDean: true`; both triggers now
+exist, owned by fathurrahman, last daily run 2026-12-22 08:24 MYT). A pending
+Gmail send-as entry `PPS GGN <pps@unisza.edu.my>` (unverified) was started on
+fathurrahman and the confirmation e-mail sent to pps@ — the link must be
+clicked from the pps@ mailbox. Still outstanding: the *web app* executes as
+the owner `pps_tdakademik@unisza.edu.my`, which has not yet granted the new
+Gmail/script.scriptapp scopes nor configured the pps@ alias. Recommended:
+consolidate execution under the owner account (authorise scopes + add pps@
+alias there, delete/recreate triggers under that account) or complete the
+same steps on both accounts.
 
 ## Daily digest
 
