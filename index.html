@@ -1796,6 +1796,8 @@
             <p className="mt-1 text-[11px] text-slate-500">Semua emel dihantar melalui <strong>pps@unisza.edu.my</strong> dengan butang <strong>Quick Dashboard</strong>, <strong>Full Dashboard</strong> dan <strong>GGN·Pulse Apps</strong>. Digest harian: <strong>Ahad–Khamis 8:30 pagi</strong>. Laporan Dekan: <strong>setiap Khamis 4:30 petang</strong>, tanpa mengira status tugasan (semua tugas diterbitkan). Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
             <div className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600">
               {statusError && <p className="text-rose-600">{statusError}</p>}
+              {status && status.triggersError && <p className="text-rose-600">Status trigger tidak dapat dibaca: {status.triggersError}</p>}
+              {status && status.mailAliasError && <p className="text-rose-600">Status alias Gmail tidak dapat dibaca: {status.mailAliasError}</p>}
               {status && (
                 <>
                   <p>Penghantar: <strong>{status.mailFrom}</strong> · {status.mailAliasReady ? <span className="font-bold text-emerald-700">alias sedia</span> : <span className="font-bold text-amber-700">alias Gmail belum didaftarkan</span>}</p>

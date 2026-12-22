@@ -2974,9 +2974,15 @@ function getDigestStatus() {
   const context = orgIdentity_();
   if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat status digest.');
   const props = PropertiesService.getScriptProperties();
-  const triggers = ScriptApp.getProjectTriggers().map(function(t) {
-    return { handler: t.getHandlerFunction(), type: String(t.getEventType()) };
-  });
+  let triggers = [];
+  let triggersError = '';
+  try {
+    triggers = ScriptApp.getProjectTriggers().map(function(t) {
+      return { handler: t.getHandlerFunction(), type: String(t.getEventType()) };
+    });
+  } catch (error) {
+    triggersError = String(error && error.message || error);
+  }
   let aliases = [];
   let aliasError = '';
   try { aliases = moduleMailAliases_(); } catch (error) { aliasError = String(error && error.message || error); }
@@ -2987,6 +2993,7 @@ function getDigestStatus() {
     lastDigestDate: clean_(props.getProperty('LAST_DIGEST_DATE')) || '',
     lastDeanReportDate: clean_(props.getProperty('LAST_DEAN_REPORT_DATE')) || '',
     triggers: triggers,
+    triggersError: triggersError,
     isWorkdayToday: digestIsWorkday_(),
     mailFrom: MODULE_MAIL_FROM_,
     mailAliasReady: aliases.indexOf(MODULE_MAIL_FROM_) !== -1,
