@@ -75,3 +75,17 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
   .org-list[data-layout="list"] .org-children>.org-branch::before{left:-8px;width:8px}
   .org-list[data-layout="list"] .org-node{padding:10px 8px}
 }
+
+/* Overall activity and personal task summary. */
+.pps-activity{background:var(--surface);border:1px solid var(--border);border-radius:17px;padding:17px;margin-bottom:20px;box-shadow:var(--shadow)}
+.pps-activity h2{font-size:16px;line-height:1.3;margin:0 0 12px;letter-spacing:-.015em}
+.pps-activity .metrics{margin:0}
+.pps-activity .metric{background:var(--bg);box-shadow:none;border-radius:13px}
+.personal-summary{margin:-2px 0 16px}
+.personal-summary .status-strip{margin:0;width:100%}
+@media(max-width:760px){
+  .pps-activity{padding:12px;margin-bottom:14px}
+  .pps-activity h2{font-size:15px;margin-bottom:10px}
+  .pps-activity .metric{padding:11px}
+  .personal-summary{margin:0 0 12px}
+}
