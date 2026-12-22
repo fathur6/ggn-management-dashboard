@@ -1,0 +1,15 @@
+{
+  "name": "ggn-mobile-task-board",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Netlify mobile frontend and protected API bridge",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "google-auth-library": "^9.15.1"
+  },
+  "scripts": {
+    "test": "node --test netlify/tests/bridge.test.mjs"
+  }
+}

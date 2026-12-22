@@ -723,6 +723,8 @@ function getConfiguredAdminEmails_() {
 }
 
 function getSessionIdentity_() {
+  // Only doPost's verified, request-scoped bridge may supply a delegated identity.
+  if (typeof NETLIFY_REQUEST_IDENTITY_ !== 'undefined' && NETLIFY_REQUEST_IDENTITY_) return Object.assign({}, NETLIFY_REQUEST_IDENTITY_);
   const email = signedInEmail_();
   if (!email) throw new Error('Identiti Google tidak tersedia. Buka pautan sistem dalam pelayar yang sudah log masuk dengan akaun @' + ALLOWED_DOMAIN_ + '.');
   if (!isAllowedEmail_(email)) throw new Error('Akaun ' + email + ' bukan akaun @' + ALLOWED_DOMAIN_ + '.');
@@ -1581,6 +1583,7 @@ function acknowledgeOperationalTask(taskId, expectedVersion) {
 
 function updateOperationalTaskProgress(taskId, progress, note, expectedVersion) {
   return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
+    if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email && state.context.role !== 'PPS_ADMIN') throw new Error('Hanya pegawai bertanggungjawab atau PPS Admin boleh mengemas kini kemajuan.');
     if (clean_(state.task.status) === 'COMPLETED') throw new Error('Tugasan telah selesai. Gunakan tindakan buka semula.');
     if (clean_(state.task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
     const value = Number(progress);

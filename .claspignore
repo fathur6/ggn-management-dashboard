@@ -4,3 +4,9 @@
 README.md
 .clasp.json
 .claspignore
+netlify/**
+netlify.toml
+package.json
+package-lock.json
+node_modules/**
+docs/**

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102f37">
+<title>GGN · Tugasan PPS</title>
+<link rel="stylesheet" href="/styles.css">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="/" aria-label="GGN Tugasan PPS"><span class="logo">GGN<span>.</span></span><span class="brand-label">PPS UniSZA</span></a>
+    <div class="top-actions"><button id="theme" class="icon-button" type="button" aria-label="Tukar tema">◐</button><button id="signout" class="ghost" type="button" hidden>Keluar</button></div>
+  </div>
+</header>
+<main class="shell">
+  <section id="login" class="login">
+    <div class="login-card">
+      <div class="login-mark" aria-hidden="true">G<span>.</span></div>
+      <p class="eyebrow">Pusat Pengajian Siswazah</p>
+      <h1>Tugasan PPS</h1>
+      <p>Akses tugasan, semak kemajuan dan bekerjasama dalam satu ruang kerja.</p>
+      <div id="google-button" class="google-button" aria-label="Log masuk dengan Google"></div>
+      <p class="small">Gunakan akaun Google @unisza.edu.my yang aktif dalam sistem PPS.</p>
+      <p id="login-status" class="status" role="status" aria-live="polite">Menyediakan log masuk…</p>
+      <a class="text-link" href="https://go.ggnpps.workers.dev/task-dashboard" target="_blank" rel="noopener noreferrer">Buka papan asal</a>
+    </div>
+  </section>
+  <section id="workspace" hidden>
+    <div class="welcome">
+      <div><p class="eyebrow" id="date-label"></p><h1 id="greeting">Tugasan PPS</h1><p class="subtle" id="identity"></p></div>
+      <div class="sync-actions"><button class="secondary" type="button" id="refresh">↻ Muat semula</button><span id="sync-label" class="small" role="status"></span><a class="mobile-admin small" id="admin-mobile" href="https://go.ggnpps.workers.dev/task-dashboard" target="_blank" rel="noopener noreferrer">Aplikasi penuh ↗</a></div>
+    </div>
+    <div id="global-error" class="error" role="alert" hidden></div>
+    <section class="metrics" aria-label="Ringkasan semua tugasan aktif">
+      <button data-metric="all" class="metric"><span>Aktif</span><strong id="stat-active">—</strong><small>Semua jabatan</small></button>
+      <button data-metric="today" class="metric metric-today"><span>Hari ini</span><strong id="stat-today">—</strong><small>Tarikh akhir</small></button>
+      <button data-metric="overdue" class="metric metric-danger"><span>Tertunggak</span><strong id="stat-overdue">—</strong><small>Perlu perhatian</small></button>
+      <button data-metric="archive" class="metric metric-done"><span>Selesai</span><strong id="stat-done">—</strong><small>Arkib</small></button>
+    </section>
+    <div class="work-grid">
+      <nav id="main-nav" class="navigation" aria-label="Navigasi utama">
+        <button type="button" data-page="tasks" aria-current="page"><span class="nav-icon">▤</span><span>Tugasan</span></button>
+        <button type="button" data-page="org"><span class="nav-icon">◇</span><span>Organisasi</span></button>
+        <button type="button" data-page="notifications"><span class="nav-icon">♢</span><span>Notifikasi</span><span id="unread" class="nav-count" hidden></span></button>
+        <button type="button" data-page="archive"><span class="nav-icon">✓</span><span>Arkib</span></button>
+        <a id="admin-link" href="https://go.ggnpps.workers.dev/task-dashboard" target="_blank" rel="noopener noreferrer">Aplikasi penuh ↗</a>
+      </nav>
+      <section class="content-panel" id="main-content">
+        <div id="task-view">
+          <div class="section-head"><div><h2 id="list-title">Tugasan saya</h2><p class="small" id="list-count"></p></div></div>
+          <div class="tabs" id="scope-tabs" aria-label="Skop tugasan">
+            <button type="button" data-scope="mine" aria-pressed="true">Saya</button>
+            <button type="button" data-scope="all" aria-pressed="false">Semua</button>
+            <button type="button" data-scope="today" aria-pressed="false">Hari ini</button>
+            <button type="button" data-scope="overdue" aria-pressed="false">Tertunggak</button>
+          </div>
+          <div class="filters"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Cari tajuk, pegawai atau kod" aria-label="Cari tugasan"></label><label class="filter-label"><span class="sr-only">Jabatan</span><select id="department" aria-label="Jabatan"><option value="">Semua jabatan</option></select></label></div>
+          <div id="tasks" class="task-list" aria-live="polite"></div>
+        </div>
+        <div id="org-view" hidden><div class="section-head"><div><h2>Struktur organisasi</h2><p class="small">Pilih pegawai untuk melihat tugasan mereka.</p></div></div><div id="org-list" class="org-list"></div></div>
+        <div id="notifications-view" hidden><div class="section-head"><div><h2>Notifikasi</h2><p id="notification-label" class="small"></p></div><button id="mark-all" class="secondary" type="button">Tanda dibaca</button></div><div id="notifications" class="task-list"></div></div>
+      </section>
+    </div>
+  </section>
+</main>
+<dialog id="task-dialog" aria-labelledby="detail-title"><div class="dialog-frame"><header class="dialog-header"><div><p class="eyebrow">Butiran tugasan</p><h2 id="detail-title">Tugasan</h2></div><button id="detail-close" class="icon-button" aria-label="Tutup butiran" type="button">✕</button></header><div class="dialog-content"><p id="detail-error" class="error" role="alert" hidden></p><div id="detail-body"></div></div></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<footer class="footer"><span>GGN · PPS UniSZA</span><span>Data daripada Google Sheets</span></footer>
+</body>
+</html>
