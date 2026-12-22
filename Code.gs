@@ -2948,12 +2948,20 @@ function installTaskDigestTrigger() {
     createdDean = true;
   }
   const installedNow = createdDaily || createdDean;
+  let aliasReady = false;
+  let aliasError = '';
+  try { aliasReady = moduleMailAliasReady_(); } catch (error) { aliasError = String(error && error.message || error); }
+  const dean = deanOfficers_(context.ss);
   const result = response_({
     installed: installedNow,
     dailyInstalled: hasDaily || createdDaily,
     deanInstalled: hasDean || createdDean,
     createdDaily: createdDaily,
     createdDean: createdDean,
+    mailFrom: MODULE_MAIL_FROM_,
+    aliasReady: aliasReady,
+    aliasError: aliasError,
+    deanRecipients: dean.map(function(r) { return r.email; }),
     message: installedNow ? 'Trigger dikemas kini.' : 'Kedua-dua trigger sudah wujud.'
   });
   Logger.log(JSON.stringify(result));
