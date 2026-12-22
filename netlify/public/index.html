@@ -35,11 +35,14 @@
       <div class="sync-actions"><button class="secondary" type="button" id="refresh">↻ Muat semula</button><span id="sync-label" class="small" role="status"></span><a class="mobile-admin small" id="admin-mobile" href="https://go.ggnpps.workers.dev/task-dashboard" target="_blank" rel="noopener noreferrer">Aplikasi penuh ↗</a></div>
     </div>
     <div id="global-error" class="error" role="alert" hidden></div>
-    <section class="metrics" aria-label="Ringkasan semua tugasan aktif">
+    <section class="pps-activity" aria-labelledby="pps-activity-title">
+      <h2 id="pps-activity-title">Aktiviti Keseluruhan PPS</h2>
+      <div class="metrics">
       <button data-metric="all" class="metric"><span>Aktif</span><strong id="stat-active">—</strong><small>Semua jabatan</small></button>
       <button data-metric="today" class="metric metric-today"><span>Hari ini</span><strong id="stat-today">—</strong><small>Tarikh akhir</small></button>
-      <button data-metric="overdue" class="metric metric-danger"><span>Tertunggak</span><strong id="stat-overdue">—</strong><small>Perlu perhatian</small></button>
+      <button data-metric="overdue" class="metric metric-danger"><span>Lewat</span><strong id="stat-overdue">—</strong><small>Perlu perhatian</small></button>
       <button data-metric="archive" class="metric metric-done"><span>Selesai</span><strong id="stat-done">—</strong><small>Arkib</small></button>
+      </div>
     </section>
     <div class="work-grid">
       <nav id="main-nav" class="navigation" aria-label="Navigasi utama">
@@ -52,11 +55,12 @@
       <section class="content-panel" id="main-content">
         <div id="task-view">
           <div class="section-head"><div><h2 id="list-title">Tugasan saya</h2><p class="small" id="list-count"></p></div></div>
+          <div id="personal-summary" class="personal-summary" role="group" aria-label="Ringkasan tugasan saya" hidden></div>
           <div class="tabs" id="scope-tabs" aria-label="Skop tugasan">
             <button type="button" data-scope="mine" aria-pressed="true">Saya</button>
             <button type="button" data-scope="all" aria-pressed="false">Semua</button>
             <button type="button" data-scope="today" aria-pressed="false">Hari ini</button>
-            <button type="button" data-scope="overdue" aria-pressed="false">Tertunggak</button>
+            <button type="button" data-scope="overdue" aria-pressed="false">Lewat</button>
           </div>
           <div class="filters"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Cari tajuk, pegawai atau kod" aria-label="Cari tugasan"></label><label class="filter-label"><span class="sr-only">Jabatan</span><select id="department" aria-label="Jabatan"><option value="">Semua jabatan</option></select></label></div>
           <div id="tasks" class="task-list" aria-live="polite"></div>
