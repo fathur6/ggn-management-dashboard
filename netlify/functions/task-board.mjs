@@ -40,13 +40,37 @@ export default async function handler(request) {
   } catch {return fail(400,'Permintaan tidak sah.');}
   const body=JSON.stringify({v:1,ts:Date.now(),nonce:randomBytes(16).toString('hex'),email:identity.email.toLowerCase(),action:input.action,payload:input.payload||{}});
   const signature=createHmac('sha256',secret).update(body,'utf8').digest('hex');
+  // Read-only calls can take longer during Apps Script cold starts. Leave
+  // time for token verification and response handling within Netlify's limit.
+  const readOnly = input.action==='bootstrap' || input.action==='detail';
+  const timeoutMs = readOnly ? 50000 : 25000;
+  const started = Date.now();
+  const diagnostic = (reason,status) => console.warn(JSON.stringify({
+    event:'gas_bridge_failure',action:input.action,reason,status,elapsedMs:Date.now()-started,timeoutMs
+  }));
   try {
-    const response=await fetch(gasUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body,signature}),redirect:'follow',signal:AbortSignal.timeout(25000)});
-    if (!response.ok) return fail(502,'Pelayan tugasan tidak dapat dihubungi.');
-    const result=await response.json();
-    if (!result || typeof result.ok!=='boolean') return fail(502,'Respons pelayan tidak sah.');
+    const response=await fetch(gasUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body,signature}),redirect:'follow',signal:AbortSignal.timeout(timeoutMs)});
+    if (!response.ok) {
+      diagnostic('upstream_http',response.status);
+      return fail(502,'Pelayan tugasan tidak dapat dihubungi.');
+    }
+    let result;
+    try {result=await response.json();}
+    catch(err) {
+      // Body reads can also time out; preserve timeout / ambiguous-write handling.
+      if(err?.name==='TimeoutError'||err?.name==='AbortError')throw err;
+      diagnostic('invalid_json',response.status);
+      return fail(502,readOnly?'Respons pelayan tidak sah. Sila cuba muat semula.':'Respons pelayan tidak sah. Semak dahulu sebelum mengulangi perubahan.');
+    }
+    if (!result || typeof result.ok!=='boolean') {
+      diagnostic('invalid_response',response.status);
+      return fail(502,readOnly?'Respons pelayan tidak sah. Sila cuba muat semula.':'Respons pelayan tidak sah. Semak dahulu sebelum mengulangi perubahan.');
+    }
     return reply(result.ok?200:(result.code==='FORBIDDEN'?403:409),result);
-  } catch {
-    return fail(502,'Sambungan ke Apps Script gagal. Semak dahulu sebelum mengulangi perubahan.');
+  } catch(err) {
+    const timedOut = err?.name==='TimeoutError'||err?.name==='AbortError';
+    diagnostic(timedOut?'timeout':'network_error');
+    if(readOnly&&timedOut)return fail(504,'Apps Script mengambil masa terlalu lama. Sila cuba semula.');
+    return fail(502,readOnly?'Sambungan ke Apps Script gagal. Sila cuba semula.':'Sambungan ke Apps Script gagal. Semak dahulu sebelum mengulangi perubahan.');
   }
 }
