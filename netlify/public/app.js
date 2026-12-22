@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const state={token:null,data:null,page:'tasks',scope:'mine',department:'',query:'',appointment:'',person:'',config:null,detail:null,detailId:null,busy:false,loading:false,epoch:0,detailEpoch:0,orgView:'auto',orgCollapsed:new Set()};
-const labels={PLANNING:'Perancangan',ONGOING:'Dalam pelaksanaan',COMPLETED:'Selesai',OVERDUE:'Tertunggak',DUE_TODAY:'Hari ini',DUE_SOON:'Hampir tamat',ON_TRACK:'Mengikut jadual',NO_DEADLINE:'Tiada tarikh',COMPLETED_ON_TIME:'Selesai tepat masa',COMPLETED_LATE:'Selesai lewat',CANCELLED:'Dibatalkan'};
+const labels={PLANNING:'Perancangan',ONGOING:'Dalam pelaksanaan',COMPLETED:'Selesai',OVERDUE:'Lewat',DUE_TODAY:'Hari ini',DUE_SOON:'Hampir tamat',ON_TRACK:'Mengikut jadual',NO_DEADLINE:'Tiada tarikh',COMPLETED_ON_TIME:'Selesai tepat masa',COMPLETED_LATE:'Selesai lewat',CANCELLED:'Dibatalkan'};
 const roles={PPS_ADMIN:'PPS Admin',DEPARTMENT_LEAD:'Ketua jabatan',STAFF:'Staf',VIEWER:'Pembaca'};
 const priority={URGENT:'Segera',HIGH:'Tinggi',NORMAL:'Normal',LOW:'Rendah'};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
@@ -30,7 +30,7 @@ function signout(message='Anda telah log keluar.'){
   state.orgCollapsed.clear();state.orgView='auto';
   state.epoch++;state.detailEpoch++;state.token=null;state.data=null;state.detail=null;state.detailId=null;state.busy=false;state.loading=false;
   if($('task-dialog').open)$('task-dialog').close();
-  for(const id of ['tasks','org-list','notifications','detail-body'])$(id).replaceChildren();
+  for(const id of ['tasks','org-list','notifications','detail-body','personal-summary'])$(id).replaceChildren();
   document.querySelectorAll('.task-meter').forEach(m=>m.remove());
   for(const id of ['stat-active','stat-today','stat-overdue','stat-done'])$(id).textContent='—';
   $('greeting').textContent='Tugasan PPS';$('identity').textContent='';$('department').replaceChildren(new Option('Semua jabatan',''));$('search').value='';
@@ -115,9 +115,14 @@ function navigate(page,scope){
   render();
 }
 function renderTasks(){
-  let tasks=state.data.tasks||[];
+  const allTasks=state.data.tasks||[];
   const archived=state.page==='archive';
-  tasks=tasks.filter(archived?done:active);
+  const personal=!archived&&state.scope==='mine'&&!state.appointment;
+  const summary=$('personal-summary');
+  summary.hidden=!personal;
+  summary.replaceChildren();
+  if(personal)summary.append(statusStrip(allTasks.filter(t=>t.isRecipient||t.isIssuer)));
+  let tasks=allTasks.filter(archived?done:active);
   if(!archived){
     if(state.scope==='mine')tasks=tasks.filter(t=>t.isRecipient||t.isIssuer);
     if(state.scope==='today')tasks=tasks.filter(today);
@@ -127,7 +132,7 @@ function renderTasks(){
   if(state.department)tasks=tasks.filter(t=>t.ownerDepartmentId===state.department||t.issuerDepartmentId===state.department);
   const q=state.query.trim().toLowerCase();
   if(q)tasks=tasks.filter(t=>[t.title,t.taskCode,t.description,t.assignment?.recipientName,t.issuerName,t.departmentName].some(v=>String(v||'').toLowerCase().includes(q)));
-  const titles={mine:'Tugasan saya',all:'Semua tugasan',today:'Tugasan hari ini',overdue:'Tugasan tertunggak'};
+  const titles={mine:'Tugasan saya',all:'Semua tugasan',today:'Tugasan hari ini',overdue:'Tugasan lewat'};
   $('list-title').textContent=archived?'Arkib tugasan':state.person?'Tugasan · '+state.person:titles[state.scope]||'Tugasan';
   $('list-count').textContent=tasks.length+' tugasan';
   document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scope===state.scope&&!state.appointment)));
@@ -145,7 +150,7 @@ function statusStrip(tasks){
   const strip=el('span','status-strip');
   const open=tasks.filter(active);
   const counts=[open.length,open.filter(t=>t.deadlineHealth==='OVERDUE').length,tasks.filter(done).length];
-  ['Aktif','Tertunggak','Siap'].forEach((label,i)=>{
+  ['Aktif','Lewat','Siap'].forEach((label,i)=>{
     const zone=append(el('span','zone'),el('b','',counts[i]),el('span','',label));
     zone.dataset.count=String(counts[i]);
     zone.style.setProperty('--task-count',String(counts[i]));
@@ -194,7 +199,7 @@ function renderOrg(){
     const officerIds=new Set(nodes.map(n=>appointments.get(n.positionId)?.appointmentId).filter(Boolean));
     const relevant=[...officerIds].flatMap(id=>tasksByAppointment.get(id)||[]);
     const open=relevant.filter(active), overdue=open.filter(t=>t.deadlineHealth==='OVERDUE').length;
-    append(section,append(el('div','org-dept-head'),el('h3','',dept.nameMY),el('p','small org-dept-summary',officerIds.size+' pegawai · '+open.length+' aktif · '+overdue+' tertunggak · '+relevant.filter(done).length+' siap')));
+    append(section,append(el('div','org-dept-head'),el('h3','',dept.nameMY),el('p','small org-dept-summary',officerIds.size+' pegawai · '+open.length+' aktif · '+overdue+' lewat · '+relevant.filter(done).length+' siap')));
     const viewport=el('div','org-viewport');viewport.dataset.departmentId=String(dept.departmentId);viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label','Carta '+dept.nameMY);
     const tree=el('ul','org-tree');
     function branch(node){
