@@ -4,3 +4,15 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
 @media(max-width:350px){.brand-label{display:none}.tabs button{font-size:11px}.card-meta{font-size:11px}.welcome h1{font-size:23px}}
 
 .mobile-admin{display:none}@media(max-width:760px){.mobile-admin{display:block;font-size:10px;font-weight:700;color:var(--accent)}}
+
+.status-strip{display:grid;grid-template-columns:1fr 1.36fr 1fr;max-width:440px;margin-top:9px;gap:2px;border-radius:8px;overflow:hidden;container-type:inline-size}
+.zone{display:flex;align-items:center;justify-content:center;gap:5px;background:#101010;color:white;font:600 12px/1.25 system-ui;padding:7px 1px;overflow-wrap:normal}
+.zone b{font-size:15px;font-variant-numeric:tabular-nums}
+.zone:nth-child(2){background:#bc2338}.zone:last-child{background:#08754b}
+@container(max-width:305px){.zone{flex-direction:column;gap:1px;font-size:clamp(9px,4.5cqi,11px)}}
+.metric{--meter:#101010}.metric-today{--meter:#ad7000}.metric-danger{--meter:#bc2338}.metric-done{--meter:#08754b}
+.task-meter{display:block;appearance:none;border:none;border-radius:10px;overflow:hidden;background:var(--border);height:8px;width:100%;margin-top:7px;accent-color:var(--meter)}
+.task-meter::-webkit-progress-bar{background:var(--border)}
+.task-meter::-webkit-progress-value{background:var(--meter);border-radius:10px}
+.task-meter::-moz-progress-bar{background:var(--meter);border-radius:10px}
+@media(max-width:480px){.org-dept{padding:9px}.org-branch{margin-left:1px;padding-left:5px}.org-node{padding:9px 7px}}
