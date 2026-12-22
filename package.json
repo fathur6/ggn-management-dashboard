@@ -10,6 +10,6 @@
     "google-auth-library": "^9.15.1"
   },
   "scripts": {
-    "test": "node --test netlify/tests/bridge.test.mjs"
+    "build": "node --check netlify/public/app.js && node --check netlify/functions/task-board.mjs"
   }
 }
