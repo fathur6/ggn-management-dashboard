@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#102f37">
-<title>GGN · Tugasan PPS</title>
+<title>GGN·Pulse — Tugasan PPS</title>
+<meta name="application-name" content="GGN·Pulse">
+<meta name="apple-mobile-web-app-title" content="GGN·Pulse">
+<link rel="icon" type="image/png" sizes="32x32" href="/pulse-icon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/pulse-icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/styles.css">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="/app.js" defer></script>
@@ -12,7 +17,7 @@
 <body>
 <header class="top">
   <div class="top-inner">
-    <a class="brand" href="/" aria-label="GGN Tugasan PPS — UniSZA Graduate School"><span class="logo">GGN<span>.</span></span><img class="pps-header-logo" src="/pps-logo-light.png" alt="UniSZA Graduate School" width="150" height="56" fetchpriority="high"></a>
+    <a class="brand" href="/" aria-label="GGN·Pulse — UniSZA Graduate School"><span class="logo">GGN<span>·</span>Pulse</span><img class="pps-header-logo" src="/pps-logo-light.png" alt="UniSZA Graduate School" width="150" height="56" fetchpriority="high"></a>
     <div class="top-actions"><button id="theme" class="icon-button" type="button" aria-label="Tukar tema">◐</button><button id="signout" class="ghost" type="button" hidden>Keluar</button></div>
   </div>
 </header>
@@ -76,6 +81,6 @@
 </main>
 <dialog id="task-dialog" aria-labelledby="detail-title"><div class="dialog-frame"><header class="dialog-header"><div><p class="eyebrow">Butiran tugasan</p><h2 id="detail-title">Tugasan</h2></div><button id="detail-close" class="icon-button" aria-label="Tutup butiran" type="button">✕</button></header><div class="dialog-content"><p id="detail-error" class="error" role="alert" hidden></p><div id="detail-body"></div></div></div></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<footer class="footer"><span>GGN · PPS UniSZA</span><span>Data daripada Google Sheets</span></footer>
+<footer class="footer"><span>GGN·Pulse · PPS UniSZA</span><span>Data daripada Google Sheets</span></footer>
 </body>
 </html>
