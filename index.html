@@ -1740,32 +1740,69 @@
       function OrgDigestPanel() {
         const [busy, setBusy] = useState("");
         const [result, setResult] = useState("");
+        const [status, setStatus] = useState(null);
+        const [statusError, setStatusError] = useState("");
+        const loadStatus = async function () {
+          try {
+            const s = await callServer("getDigestStatus");
+            setStatus(s); setStatusError("");
+          } catch (err) { setStatusError(friendlyError(err.message)); }
+        };
+        useEffect(function () { loadStatus(); }, []);
+        const openPreview = function (html, label) {
+          const w = window.open("", "_blank");
+          if (w) { w.document.write(html); w.document.close(); }
+          setResult(label + " dibuka dalam tab baharu.");
+        };
         const run = async function (action) {
           setBusy(action); setResult("");
           try {
             if (action === "send") {
               const r = await callServer("sendDailyTaskDigest", true);
-              setResult(r.skipped ? "Digest dilangkau: " + r.reason : "Digest dihantar: " + r.recipientMails + " emel penerima, " + r.issuerMails + " emel pemberi tertunggak.");
+              setResult(r.skipped ? "Digest dilangkau: " + r.reason : "Digest dihantar melalui " + "pps@unisza.edu.my" + ": " + r.recipientMails + " emel penerima, " + r.issuerMails + " emel pemberi tertunggak" + (r.failed ? " · " + r.failed + " gagal" : "."));
             } else if (action === "preview") {
               const r = await callServer("previewDailyTaskDigest");
-              const w = window.open("", "_blank");
-              if (w) { w.document.write(r.html); w.document.close(); }
-              setResult("Pratonton dibuka dalam tab baharu.");
+              openPreview(r.html, "Pratonton digest");
+            } else if (action === "deanSend") {
+              const r = await callServer("sendWeeklyDeanReport", true);
+              setResult(r.skipped ? "Laporan Dekan dilangkau: " + r.reason : "Laporan Dekan dihantar melalui pps@unisza.edu.my kepada " + (r.recipients || []).join(", ") + " (" + (r.counts ? r.counts.total : 0) + " tugasan).");
+            } else if (action === "deanPreview") {
+              const r = await callServer("previewDeanWeeklyReport");
+              openPreview(r.html, "Pratonton laporan Dekan");
             } else {
               const r = await callServer("installTaskDigestTrigger");
-              setResult(r.installed ? "Trigger harian 8:30 pagi (Ahad–Khamis) dipasang." : r.message);
+              if (r.createdDaily || r.createdDean) {
+                setResult("Trigger dikemas kini: " + (r.createdDaily ? "harian 8:30 pagi (Ahad–Khamis)" : "") + (r.createdDaily && r.createdDean ? " + " : "") + (r.createdDean ? "laporan Dekan Khamis 4:30 petang" : "") + ".");
+              } else {
+                setResult(r.message || "Kedua-dua trigger sudah wujud.");
+              }
+              await loadStatus();
             }
           } catch (err) { setResult(friendlyError(err.message)); }
           finally { setBusy(""); }
         };
         return (
           <div className="mb-3 rounded-xl border border-slate-200 p-3">
-            <p className="text-xs font-bold">Digest e-mel tugasan</p>
-            <p className="text-[11px] text-slate-500">Setiap <strong>Ahad–Khamis 8:30 pagi</strong>: satu emel rich-text per penerima (aktif + tertunggak) dan satu emel berasingan kepada pemberi bagi arahan tertunggak. Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
+            <p className="text-xs font-bold">Digest e-mel tugasan &amp; laporan mingguan Dekan</p>
+            <p className="mt-1 text-[11px] text-slate-500">Semua emel dihantar melalui <strong>pps@unisza.edu.my</strong> dengan butang <strong>Quick Dashboard</strong>, <strong>Full Dashboard</strong> dan <strong>GGN·Pulse Apps</strong>. Digest harian: <strong>Ahad–Khamis 8:30 pagi</strong>. Laporan Dekan: <strong>setiap Khamis 4:30 petang</strong>, tanpa mengira status tugasan (semua tugas diterbitkan). Memerlukan Script Property <code className="rounded bg-slate-100 px-1">NOTIFY_EMAIL=on</code>.</p>
+            <div className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600">
+              {statusError && <p className="text-rose-600">{statusError}</p>}
+              {status && (
+                <>
+                  <p>Penghantar: <strong>{status.mailFrom}</strong> · {status.mailAliasReady ? <span className="font-bold text-emerald-700">alias sedia</span> : <span className="font-bold text-amber-700">alias Gmail belum didaftarkan</span>}</p>
+                  {!status.mailAliasReady && <p className="text-amber-700">Tambah <strong>pps@unisza.edu.my</strong> di Gmail → Settings → Accounts and Import → "Send mail as" dan sahkan kod; kemudian jalankan <code className="rounded bg-white px-1">getMailSenderStatus</code> di editor Apps Script untuk kebenaran Gmail.</p>}
+                  <p>Trigger harian 8:30 pagi: <strong>{status.dailyTriggerInstalled ? "ada" : "tiada"}</strong> · Trigger laporan Dekan Khamis 4:30 petang: <strong>{status.deanTriggerInstalled ? "ada" : "tiada"}</strong></p>
+                  <p>Penerima Dekan: <strong>{(status.deanRecipients || []).map(function (r) { return r.name + " (" + r.email + ")"; }).join(", ") || "tiada pelantikan Dekan aktif"}</strong></p>
+                  <p>Terakhir: digest <strong>{status.lastDigestDate || "—"}</strong> · laporan Dekan <strong>{status.lastDeanReportDate || "—"}</strong></p>
+                </>
+              )}
+            </div>
             <div className="mt-2 flex flex-wrap gap-2">
               <button disabled={!!busy} onClick={function () { run("send"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "send" ? "Menghantar..." : "Hantar digest sekarang"}</button>
               <button disabled={!!busy} onClick={function () { run("preview"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "preview" ? "Membuka..." : "Pratonton emel"}</button>
-              <button disabled={!!busy} onClick={function () { run("install"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "install" ? "Memasang..." : "Pasang trigger 8:30 pagi"}</button>
+              <button disabled={!!busy} onClick={function () { run("deanSend"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "deanSend" ? "Menghantar..." : "Hantar laporan Dekan sekarang"}</button>
+              <button disabled={!!busy} onClick={function () { run("deanPreview"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "deanPreview" ? "Membuka..." : "Pratonton laporan Dekan"}</button>
+              <button disabled={!!busy} onClick={function () { run("install"); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "install" ? "Memasang..." : "Pasang / semak trigger"}</button>
             </div>
             {result && <p className="mt-2 rounded bg-slate-50 p-2 text-[11px] text-slate-700">{result}</p>}
           </div>

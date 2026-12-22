@@ -1442,11 +1442,13 @@ function notifyUser_(ss, userId, taskId, eventType, title, message) {
   // Optional: e-mail mirror. Disabled by default; failures never block the workflow.
   if (!notificationsEmailEnabled_()) return;
   try {
-    MailApp.sendEmail({
-      to: email,
-      subject: '[GGN] ' + title,
-      body: message + '\n\nBuka: ' + ScriptApp.getService().getUrl()
+    const html = buildModuleEmailHtml_({
+      eyebrow: 'PPS GGN · Notifikasi Tugasan',
+      title: title,
+      intro: message,
+      footerNote: 'Log masuk ke papan untuk melihat butiran tugasan.'
     });
+    sendModuleMail_({ to: email, subject: '[GGN] ' + title, htmlBody: html, inlineImages: moduleMailInlineImages_() });
   } catch (error) {
     writeAudit_(ss, 'Notification', eventKey, 'EMAIL_FAILED', '', '', { email: 'system' }, { error: String(error && error.message || error) });
   }
@@ -2425,9 +2427,9 @@ function purgeCancelledTask(taskId) {
   }
 }
 
-/** One digest e-mail per user with their open workload. */
+/** One digest e-mail per user with their open workload (legacy). */
 function sendTaskDigest() {
-  const context = orgIdentity_();
+  const context = triggerAdminContext_();
   if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar digest.');
   const ss = context.ss;
   assertOrgReady_(ss);
@@ -2448,13 +2450,18 @@ function sendTaskDigest() {
     const mine = byUser[email];
     const overdue = mine.filter(function(task) { return task.deadlineHealth === 'OVERDUE'; });
     const soon = mine.filter(function(task) { return task.deadlineHealth === 'DUE_SOON' || task.deadlineHealth === 'DUE_TODAY'; });
-    const lines = ['Ringkasan tugasan PPS GGN', '', 'Aktif: ' + mine.length + ' · Lewat: ' + overdue.length + ' · Hampir tamat: ' + soon.length, ''];
-    mine.slice(0, 12).forEach(function(task) {
-      lines.push('• ' + task.taskCode + ' · ' + task.title + ' · ' + (task.dueDate || 'tiada tarikh') + ' · ' + HEALTH_LABEL_FOR_DIGEST_(task.deadlineHealth));
+    const listHtml = mine.slice(0, 12).map(function(task) {
+      return '<li style="margin:0 0 6px;font-size:12px;color:#334155;"><strong>' + escapeHtml_(task.taskCode) + '</strong> · ' + escapeHtml_(task.title) + ' · ' + escapeHtml_(task.dueDate || 'tiada tarikh') + ' · ' + escapeHtml_(HEALTH_LABEL_FOR_DIGEST_(task.deadlineHealth)) + '</li>';
+    }).join('');
+    const html = buildModuleEmailHtml_({
+      eyebrow: 'PPS GGN · Digest Tugasan',
+      title: 'Ringkasan Tugasan Harian',
+      greeting: email,
+      intro: 'Aktif: ' + mine.length + ' · Lewat: ' + overdue.length + ' · Hampir tamat: ' + soon.length,
+      bodyHtml: '<ul style="margin:14px 0 0;padding:0 0 0 18px;">' + listHtml + '</ul>'
     });
-    lines.push('', 'Buka: ' + ScriptApp.getService().getUrl());
     try {
-      MailApp.sendEmail({ to: email, subject: '[GGN] Ringkasan tugasan harian', body: lines.join('\n') });
+      sendModuleMail_({ to: email, subject: '[GGN] Ringkasan tugasan harian', htmlBody: html, inlineImages: moduleMailInlineImages_() });
       sent += 1;
     } catch (error) {
       writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
@@ -2463,10 +2470,122 @@ function sendTaskDigest() {
   return response_({ sent: sent, users: Object.keys(byUser).length });
 }
 
+/* ------------------------------------------------------------------ *
+ * Module e-mail helpers — sender alias, inline logo and action buttons
+ * All e-mails from the module are sent from pps@unisza.edu.my.
+ * ------------------------------------------------------------------ */
+
+const MODULE_MAIL_FROM_ = 'pps@unisza.edu.my';
+const MODULE_MAIL_NAME_ = 'PPS GGN';
+const MODULE_EMAIL_LINKS_ = {
+  quick: { label: 'Quick Dashboard', url: 'https://go.ggnpps.workers.dev/task-dashboard' },
+  full: { label: 'Full Dashboard', url: 'https://go.ggnpps.workers.dev/ggn-tactical' },
+  pulse: { label: 'GGN·Pulse Apps', url: 'https://ggn-task.netlify.app/' }
+};
+const PULSE_LOGO_BASE64_ = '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';
+
+function emailEscapeAttr_(value) {
+  return escapeHtml_(value).replace(/"/g, '&quot;');
+}
+
+function moduleMailAliases_() {
+  return GmailApp.getAliases().map(function(alias) { return clean_(alias).toLowerCase(); });
+}
+
+function moduleMailAliasReady_() {
+  try { return moduleMailAliases_().indexOf(MODULE_MAIL_FROM_) !== -1; } catch (error) { return false; }
+}
+
+function moduleMailInlineImages_() {
+  return {
+    pulseLogo: Utilities.newBlob(Utilities.base64Decode(PULSE_LOGO_BASE64_), 'image/jpeg', 'ggn-pulse-logo.jpg')
+  };
+}
+
+function emailModuleTextLinks_() {
+  return 'Quick Dashboard: ' + MODULE_EMAIL_LINKS_.quick.url
+    + '\nFull Dashboard: ' + MODULE_EMAIL_LINKS_.full.url
+    + '\nGGN·Pulse Apps: ' + MODULE_EMAIL_LINKS_.pulse.url;
+}
+
+function sendModuleMail_(options) {
+  options = options || {};
+  const to = required_(options.to, 'to');
+  const subject = required_(options.subject, 'subject');
+  const aliases = moduleMailAliases_();
+  if (aliases.indexOf(MODULE_MAIL_FROM_) === -1) {
+    throw new Error('Alias Gmail ' + MODULE_MAIL_FROM_ + ' belum didaftarkan dalam "Send mail as".');
+  }
+  const adv = { from: MODULE_MAIL_FROM_, name: MODULE_MAIL_NAME_, replyTo: MODULE_MAIL_FROM_ };
+  let body = options.body || '';
+  if (options.htmlBody) {
+    adv.htmlBody = options.htmlBody;
+    adv.inlineImages = options.inlineImages || moduleMailInlineImages_();
+    if (!body) body = digestHtmlToText_(options.htmlBody) + '\n\n' + emailModuleTextLinks_();
+  }
+  if (options.cc) adv.cc = options.cc;
+  if (options.bcc) adv.bcc = options.bcc;
+  return GmailApp.sendEmail(to, subject, body, adv);
+}
+
+function emailButton_(label, url, style) {
+  style = style || {};
+  const bg = style.bg || '#2856d7';
+  const color = style.color || '#ffffff';
+  const icon = style.icon || '';
+  return '<a href="' + emailEscapeAttr_(url) + '" target="_blank" rel="noopener" style="display:inline-block;margin:0 8px 10px 0;padding:11px 16px;border-radius:8px;background-color:' + bg + ';color:' + color + ';text-decoration:none;font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;line-height:18px;border:1px solid ' + bg + ';">' + icon + escapeHtml_(label) + '</a>';
+}
+
+function emailModuleButtons_() {
+  const icon = '<img src="cid:pulseLogo" width="18" height="18" alt="GGN·Pulse" style="display:inline-block;vertical-align:-3px;border:0;border-radius:4px;margin-right:7px;">';
+  return '<div style="margin:20px 0 4px;">'
+    + emailButton_(MODULE_EMAIL_LINKS_.quick.label, MODULE_EMAIL_LINKS_.quick.url, { bg: '#2856d7' })
+    + emailButton_(MODULE_EMAIL_LINKS_.full.label, MODULE_EMAIL_LINKS_.full.url, { bg: '#15223a' })
+    + emailButton_(MODULE_EMAIL_LINKS_.pulse.label, MODULE_EMAIL_LINKS_.pulse.url, { bg: '#0f5b4a', icon: icon })
+    + '</div>';
+}
+
+function buildModuleEmailHtml_(options) {
+  options = options || {};
+  const dateLabel = options.dateLabel || Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'EEEE, d MMMM yyyy');
+  return '<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;background:#f5f7fb;padding:24px;">'
+    + '<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:24px;">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:14px;"><tr>'
+    + '<td width="48" valign="middle" style="padding:0 10px 0 0;"><img src="cid:pulseLogo" width="40" height="40" alt="GGN·Pulse" style="display:block;border:0;border-radius:10px;"></td>'
+    + '<td valign="middle"><p style="margin:0;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#2856d7;">' + escapeHtml_(options.eyebrow || 'PPS GGN') + '</p>'
+    + '<p style="margin:2px 0 0;font-size:11px;color:#64748b;">Papan Organisasi &amp; Tugasan · PPS GGN</p></td>'
+    + '</tr></table>'
+    + '<h1 style="margin:6px 0 4px;font-size:20px;color:#15223a;">' + escapeHtml_(options.title || '') + '</h1>'
+    + '<p style="margin:0 0 16px;color:#64748b;font-size:12px;">' + escapeHtml_(dateLabel) + '</p>'
+    + (options.greeting ? '<p style="margin:0 0 6px;font-size:14px;color:#15223a;">Hai <strong>' + escapeHtml_(options.greeting) + '</strong>,</p>' : '')
+    + (options.intro ? '<p style="margin:0;font-size:13px;color:#334155;">' + escapeHtml_(options.intro) + '</p>' : '')
+    + (options.bodyHtml || '')
+    + (options.footerNote ? '<p style="margin:18px 0 0;font-size:11px;color:#64748b;">' + escapeHtml_(options.footerNote) + '</p>' : '')
+    + emailModuleButtons_()
+    + '<p style="margin:12px 0 0;font-size:10px;line-height:16px;color:#94a3b8;">Dihasilkan automatik oleh Papan Organisasi &amp; Tugasan PPS GGN. Semua emel dihantar melalui ' + escapeHtml_(MODULE_MAIL_FROM_) + '.</p>'
+    + '</div></div>';
+}
+
+function previewEmailHtml_(html) {
+  return String(html).replace(/cid:pulseLogo/g, 'data:image/jpeg;base64,' + PULSE_LOGO_BASE64_);
+}
 
 /* ------------------------------------------------------------------ *
  * Rich daily digest — Sunday to Thursday, 08:30 Asia/Kuala_Lumpur
+ * Weekly Dean report — Thursday, 16:30 Asia/Kuala_Lumpur
  * ------------------------------------------------------------------ */
+
+function triggerAdminContext_() {
+  const ss = openExecutionSpreadsheet_();
+  let email = signedInEmail_();
+  if (!email) {
+    try { email = clean_(Session.getEffectiveUser().getEmail()).toLowerCase(); } catch (error) { email = ''; }
+  }
+  if (!email) throw new Error('Identiti sistem tidak tersedia.');
+  const person = findPerson_(ss.getSheetByName('People'), email);
+  if (!person || !person.active) throw new Error('Akaun ' + email + ' bukan pengguna aktif ruang kerja PPS. Hubungi PPS Admin.');
+  return { ss: ss, identity: { email: email }, person: person, role: person.role, department: person.department };
+}
 
 function digestIsWorkday_() {
   const day = Number(Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'u')); // 1=Mon .. 7=Sun
@@ -2478,12 +2597,14 @@ function digestDateKey_() {
 }
 
 function digestStatusLabel_(task) {
+  if (clean_(task.recordState) === 'CANCELLED') return 'Dibatalkan';
   const labels = { PLANNING: 'Perancangan', ONGOING: 'Dalam Tindakan', SUBMITTED: 'Dihantar', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan' };
-  return labels[clean_(task.status)] || clean_(task.status);
+  const key = clean_(task.status).toUpperCase();
+  return labels[key] || clean_(task.status);
 }
 
 function digestHealthLabel_(health) {
-  const labels = { ON_TRACK: 'Mengikut jadual', DUE_SOON: 'Hampir tamat', DUE_TODAY: 'Tamat hari ini', OVERDUE: 'TERTUNGGAK', NO_DEADLINE: 'Tiada tarikh' };
+  const labels = { ON_TRACK: 'Mengikut jadual', DUE_SOON: 'Hampir tamat', DUE_TODAY: 'Tamat hari ini', OVERDUE: 'TERTUNGGAK', NO_DEADLINE: 'Tiada tarikh', COMPLETED: 'Selesai', COMPLETED_ON_TIME: 'Selesai (tepat/awal)', COMPLETED_LATE: 'Selesai (lewat)', CANCELLED: 'Dibatalkan' };
   return labels[health] || health;
 }
 
@@ -2511,7 +2632,7 @@ function buildDigestTable_(rows, includeRecipient) {
     const overdue = task.deadlineHealth === 'OVERDUE';
     const healthColor = overdue ? '#b91c1c' : (task.deadlineHealth === 'DUE_SOON' || task.deadlineHealth === 'DUE_TODAY' ? '#92400e' : '#1d4ed8');
     return '<tr style="' + style + 'border-bottom:1px solid #e2e8f0;">'
-      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + escapeHtml_(task.title) + '</strong><br><span style="color:#64748b;font-size:11px;">' + escapeHtml_(task.taskCode || '') + '</span></td>'
+      + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;"><strong>' + escapeHtml_(task.title) + '</strong><br><span style="color:#64748b;font-size:11px;">' + escapeHtml_(task.taskCode || '') + (task.departmentLabel ? ' · ' + escapeHtml_(task.departmentLabel) : '') + '</span></td>'
       + (includeRecipient ? '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(task.assignment ? task.assignment.recipientName : '') + '</td>' : '')
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;' + (overdue ? 'color:#b91c1c;font-weight:700;' : '') + '">' + escapeHtml_(task.dueDate || '—') + (task.dueTime ? ' ' + escapeHtml_(task.dueTime) : '') + '</td>'
       + '<td style="padding:8px 10px;font-size:12px;vertical-align:top;">' + escapeHtml_(digestStatusLabel_(task)) + '</td>'
@@ -2524,23 +2645,19 @@ function buildDigestTable_(rows, includeRecipient) {
 }
 
 function buildDigestHtml_(name, intro, sections, footerNote) {
-  const dateLabel = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'EEEE, d MMMM yyyy');
   const blocks = sections.filter(function(section) { return section.tasks && section.tasks.length; }).map(function(section) {
     return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(section.title)
       + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + section.tasks.length + ')</span></h3>'
       + buildDigestTable_(section.tasks, section.includeRecipient);
   }).join('');
-  return '<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;background:#f5f7fb;padding:24px;">'
-    + '<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:24px;">'
-    + '<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#2856d7;">PPS GGN · Digest Harian</p>'
-    + '<h1 style="margin:6px 0 4px;font-size:20px;color:#15223a;">Ringkasan Tugasan Operasi</h1>'
-    + '<p style="margin:0 0 16px;color:#64748b;font-size:12px;">' + escapeHtml_(dateLabel) + '</p>'
-    + '<p style="margin:0 0 6px;font-size:14px;color:#15223a;">Hai <strong>' + escapeHtml_(name) + '</strong>,</p>'
-    + '<p style="margin:0;font-size:13px;color:#334155;">' + escapeHtml_(intro) + '</p>'
-    + blocks
-    + (footerNote ? '<p style="margin:18px 0 0;font-size:11px;color:#64748b;">' + escapeHtml_(footerNote) + '</p>' : '')
-    + '<p style="margin:16px 0 0;font-size:11px;color:#94a3b8;">Dihasilkan automatik oleh Papan Organisasi &amp; Tugasan PPS GGN</p>'
-    + '</div></div>';
+  return buildModuleEmailHtml_({
+    eyebrow: 'PPS GGN · Digest Harian',
+    title: 'Ringkasan Tugasan Operasi',
+    greeting: name,
+    intro: intro,
+    bodyHtml: blocks,
+    footerNote: footerNote
+  });
 }
 
 function digestHtmlToText_(html) {
@@ -2553,14 +2670,16 @@ function digestHtmlToText_(html) {
  * Runs Sunday-Thursday only; force=true bypasses the day check.
  */
 function sendDailyTaskDigest(force) {
-  const context = orgIdentity_();
+  const context = triggerAdminContext_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar digest.');
   const ss = context.ss;
   assertOrgReady_(ss);
-  if (!force && !digestIsWorkday_()) return response_({ skipped: true, reason: 'Bukan hari kerja (Ahad-Khamis sahaja).' });
+  const isForce = force === true;
+  if (!isForce && !digestIsWorkday_()) return response_({ skipped: true, reason: 'Bukan hari kerja (Ahad-Khamis sahaja).' });
   if (!notificationsEmailEnabled_()) return response_({ skipped: true, reason: 'NOTIFY_EMAIL bukan "on".' });
   const todayKey = digestDateKey_();
   const props = PropertiesService.getScriptProperties();
-  if (!force && clean_(props.getProperty('LAST_DIGEST_DATE')) === todayKey) {
+  if (!isForce && clean_(props.getProperty('LAST_DIGEST_DATE')) === todayKey) {
     return response_({ skipped: true, reason: 'Digest sudah dihantar hari ini.' });
   }
 
@@ -2583,7 +2702,7 @@ function sendDailyTaskDigest(force) {
     }
   });
 
-  let recipientMails = 0, issuerMails = 0;
+  let recipientMails = 0, issuerMails = 0, failed = 0;
   Object.keys(byRecipient).forEach(function(email) {
     const mine = byRecipient[email];
     const active = mine.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; })
@@ -2598,9 +2717,10 @@ function sendDailyTaskDigest(force) {
       'Berikut ialah ' + mine.length + ' tugasan anda yang belum selesai' + (overdue.length ? ' termasuk ' + overdue.length + ' yang sudah tertunggak.' : '.'),
       sections, 'Sila kemas kini kemajuan dan senarai semak dalam aplikasi.');
     try {
-      MailApp.sendEmail({ to: email, subject: '[GGN] Ringkasan Tugasan Harian · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+      sendModuleMail_({ to: email, subject: '[GGN] Ringkasan Tugasan Harian · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
       recipientMails += 1;
     } catch (error) {
+      failed += 1;
       writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
     }
   });
@@ -2612,16 +2732,18 @@ function sendDailyTaskDigest(force) {
       [{ title: 'Arahan tertunggak', tasks: mine, includeRecipient: true }],
       'Sila hubungi penerima atau kemas kini arahan dalam aplikasi.');
     try {
-      MailApp.sendEmail({ to: email, subject: '[GGN] Arahan Tertunggak Anda · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+      sendModuleMail_({ to: email, subject: '[GGN] Arahan Tertunggak Anda · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
       issuerMails += 1;
     } catch (error) {
+      failed += 1;
       writeAudit_(ss, 'Notification', email, 'DIGEST_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
     }
   });
 
-  props.setProperty('LAST_DIGEST_DATE', todayKey);
-  writeAudit_(ss, 'Digest', todayKey, 'SENT', '', '', context.identity, { recipientMails: recipientMails, issuerMails: issuerMails, tasks: tasks.length });
-  return response_({ recipientMails: recipientMails, issuerMails: issuerMails, tasks: tasks.length, date: todayKey });
+  const hadTargets = Object.keys(byRecipient).length + Object.keys(byIssuer).length;
+  if (recipientMails + issuerMails > 0 || hadTargets === 0) props.setProperty('LAST_DIGEST_DATE', todayKey);
+  writeAudit_(ss, 'Digest', todayKey, 'SENT', '', '', context.identity, { recipientMails: recipientMails, issuerMails: issuerMails, failed: failed, tasks: tasks.length });
+  return response_({ recipientMails: recipientMails, issuerMails: issuerMails, failed: failed, tasks: tasks.length, date: todayKey });
 }
 
 /** Admin preview: returns the HTML that would be e-mailed to the first recipient. */
@@ -2633,24 +2755,210 @@ function previewDailyTaskDigest() {
   const view = tasks.map(function(task) { return taskView_(task, { email: 'digest@local' }, {}); });
   const overdue = view.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
   const active = view.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
-  return response_({ html: buildDigestHtml_('Pratonton', 'Pratonton digest harian.', [
+  const html = buildDigestHtml_('Pratonton', 'Pratonton digest harian.', [
     { title: 'Tertunggak', tasks: overdue.slice(0, 5), includeRecipient: false },
     { title: 'Aktif', tasks: active.slice(0, 5), includeRecipient: false }
-  ], 'Pratonton sahaja - tiada emel dihantar.') });
+  ], 'Pratonton sahaja - tiada emel dihantar.');
+  return response_({ html: previewEmailHtml_(html), from: MODULE_MAIL_FROM_ });
 }
 
-/** Installs (once) the daily digest trigger at 08:30 Asia/Kuala_Lumpur, Sunday-Thursday. */
+/** Active Dean appointment(s), deduplicated by e-mail. */
+function deanOfficers_(ss) {
+  const snapshot = buildOrgSnapshot_(ss);
+  const dean = snapshot.positions.filter(function(position) { return clean_(position.positionCode) === 'DEAN'; })[0];
+  if (!dean) return [];
+  const seen = {};
+  const officers = [];
+  snapshot.appointments.forEach(function(appointment) {
+    if (clean_(appointment.positionId) !== clean_(dean.positionId)) return;
+    const email = clean_(appointment.email).toLowerCase();
+    if (!email || seen[email]) return;
+    seen[email] = true;
+    officers.push({ email: email, name: clean_(appointment.displayName) || email });
+  });
+  return officers;
+}
+
+function buildDeanSummaryTiles_(items) {
+  const cells = items.map(function(item) {
+    return '<td width="20%" valign="top" style="padding:0 6px 0 0;">'
+      + '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px;background:#f8fafc;">'
+      + '<p style="margin:0;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;">' + escapeHtml_(item.label) + '</p>'
+      + '<p style="margin:4px 0 0;font-size:22px;font-weight:700;color:' + (item.color || '#15223a') + ';">' + escapeHtml_(String(item.value)) + '</p>'
+      + '</div></td>';
+  }).join('');
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:18px 0 4px;"><tr>' + cells + '</tr></table>';
+}
+
+function buildDeanWeeklyReportHtml_(ss, recipientName) {
+  const departments = orgIndex_(readOrgTable_(ss, 'Departments'), 'departmentId');
+  const views = loadOperationalTasks_(ss).filter(function(task) {
+    return clean_(task.recordState) !== 'DRAFT';
+  }).map(function(task) {
+    const view = taskView_(task, { email: 'dean-report@local' }, {});
+    const dept = departments[clean_(task.ownerDepartmentId)];
+    view.departmentLabel = dept ? clean_(dept.nameMY) : '';
+    return view;
+  });
+  const cancelled = views.filter(function(t) { return clean_(t.recordState) === 'CANCELLED'; });
+  const published = views.filter(function(t) { return clean_(t.recordState) !== 'CANCELLED'; });
+  const completed = published.filter(function(t) { return clean_(t.status) === 'COMPLETED'; });
+  const active = published.filter(function(t) { return clean_(t.status) !== 'COMPLETED'; });
+  const overdue = active.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
+  const ongoing = active.filter(function(t) { return t.deadlineHealth !== 'OVERDUE'; });
+  const byDue = function(a, b) { return String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')); };
+  overdue.sort(byDue);
+  ongoing.sort(byDue);
+  completed.sort(function(a, b) { return String(b.completedAt || '').localeCompare(String(a.completedAt || '')); });
+  cancelled.sort(function(a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
+
+  const sections = [];
+  if (overdue.length) sections.push({ title: 'Tertunggak', tasks: overdue, includeRecipient: true });
+  if (ongoing.length) sections.push({ title: 'Aktif', tasks: ongoing, includeRecipient: true });
+  if (completed.length) sections.push({ title: 'Selesai', tasks: completed, includeRecipient: true });
+  if (cancelled.length) sections.push({ title: 'Dibatalkan', tasks: cancelled, includeRecipient: true });
+  const blocks = sections.map(function(section) {
+    return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(section.title)
+      + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + section.tasks.length + ')</span></h3>'
+      + buildDigestTable_(section.tasks, section.includeRecipient);
+  }).join('');
+  const summary = buildDeanSummaryTiles_([
+    { label: 'Jumlah', value: views.length },
+    { label: 'Aktif', value: active.length, color: '#2856d7' },
+    { label: 'Selesai', value: completed.length, color: '#047857' },
+    { label: 'Tertunggak', value: overdue.length, color: overdue.length ? '#b91c1c' : '#15223a' },
+    { label: 'Dibatalkan', value: cancelled.length, color: '#64748b' }
+  ]);
+  const bodyHtml = summary + (blocks || '<p style="margin:18px 0 0;font-size:13px;color:#64748b;">Tiada tugasan direkodkan setakat ini.</p>');
+  const html = buildModuleEmailHtml_({
+    eyebrow: 'PPS GGN · Laporan Mingguan Dekan',
+    title: 'Laporan Mingguan Tugasan Operasi',
+    greeting: recipientName,
+    intro: 'Berikut ialah ringkasan semua tugasan operasi PPS GGN bagi minggu ini, tanpa mengira status tugasan.',
+    bodyHtml: bodyHtml,
+    footerNote: 'Laporan ini dihantar secara automatik setiap Khamis, 4:30 petang.'
+  });
+  return {
+    html: html,
+    total: views.length,
+    active: active.length,
+    completed: completed.length,
+    overdue: overdue.length,
+    cancelled: cancelled.length
+  };
+}
+
+/** Admin preview: returns the weekly Dean report HTML (no e-mail sent). */
+function previewDeanWeeklyReport() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat pratonton laporan Dekan.');
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const recipients = deanOfficers_(ss);
+  const report = buildDeanWeeklyReportHtml_(ss, recipients.length ? recipients[0].name : 'Dekan');
+  const todayKey = digestDateKey_();
+  return response_({
+    html: previewEmailHtml_(report.html),
+    from: MODULE_MAIL_FROM_,
+    to: recipients.map(function(r) { return r.email; }),
+    subject: '[GGN] Laporan Mingguan Tugasan PPS · ' + todayKey,
+    counts: { total: report.total, active: report.active, completed: report.completed, overdue: report.overdue, cancelled: report.cancelled }
+  });
+}
+
+/**
+ * Weekly Dean report — runs every Thursday at 4:30 pm Asia/Kuala_Lumpur.
+ * Sends regardless of task status (all published tasks, all statuses).
+ * force=true bypasses the Thursday and same-day checks.
+ */
+function sendWeeklyDeanReport(force) {
+  const context = triggerAdminContext_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar laporan mingguan Dekan.');
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const isForce = force === true;
+  const day = Number(Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'u'));
+  if (!isForce && day !== 4) return response_({ skipped: true, reason: 'Bukan hari Khamis.' });
+  if (!notificationsEmailEnabled_()) return response_({ skipped: true, reason: 'NOTIFY_EMAIL bukan "on".' });
+  const props = PropertiesService.getScriptProperties();
+  const todayKey = digestDateKey_();
+  if (!isForce && clean_(props.getProperty('LAST_DEAN_REPORT_DATE')) === todayKey) {
+    return response_({ skipped: true, reason: 'Laporan mingguan Dekan sudah dihantar hari ini.' });
+  }
+  const recipients = deanOfficers_(ss);
+  if (!recipients.length) {
+    writeAudit_(ss, 'DeanReport', todayKey, 'SKIPPED_NO_DEAN', '', '', context.identity, {});
+    return response_({ sent: 0, skipped: true, reason: 'Tiada pelantikan Dekan aktif.' });
+  }
+  const subject = '[GGN] Laporan Mingguan Tugasan PPS · ' + todayKey;
+  let sent = 0;
+  let lastError = '';
+  let counts = null;
+  recipients.forEach(function(recipient) {
+    const report = buildDeanWeeklyReportHtml_(ss, recipient.name);
+    counts = { total: report.total, active: report.active, completed: report.completed, overdue: report.overdue, cancelled: report.cancelled };
+    try {
+      sendModuleMail_({ to: recipient.email, subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
+      sent += 1;
+    } catch (error) {
+      lastError = String(error && error.message || error);
+      writeAudit_(ss, 'DeanReport', todayKey, 'SEND_FAILED', '', '', context.identity, { recipient: recipient.email, error: lastError });
+    }
+  });
+  if (!sent) throw new Error('Laporan mingguan Dekan gagal dihantar: ' + lastError);
+  props.setProperty('LAST_DEAN_REPORT_DATE', todayKey);
+  writeAudit_(ss, 'DeanReport', todayKey, 'SENT', '', '', context.identity, { recipients: recipients.map(function(r) { return r.email; }), sent: sent, counts: counts });
+  return response_({ sent: sent, recipients: recipients.map(function(r) { return r.email; }), date: todayKey, counts: counts });
+}
+
+/** Admin: sends the weekly Dean report as a test to one address (no trigger property touched). */
+function sendDeanReportTestMail(toEmail) {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  const to = email_(toEmail || context.identity.email, 'toEmail');
+  const officers = deanOfficers_(ss);
+  const report = buildDeanWeeklyReportHtml_(ss, officers.length ? officers[0].name : 'Dekan');
+  const todayKey = digestDateKey_();
+  const subject = '[GGN] UJIAN · Laporan Mingguan Dekan · ' + todayKey;
+  sendModuleMail_({ to: to, subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
+  writeAudit_(ss, 'DeanReport', todayKey, 'TEST_SENT', '', '', context.identity, { to: to });
+  return response_({ sent: true, to: to, from: MODULE_MAIL_FROM_ });
+}
+
+/** Installs (once) the daily digest (08:30 Ahad-Khamis) and weekly Dean report (Khamis 16:30) triggers. */
 function installTaskDigestTrigger() {
   const context = orgIdentity_();
   if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
-  const existing = ScriptApp.getProjectTriggers().filter(function(trigger) {
+  const triggers = ScriptApp.getProjectTriggers();
+  const hasDaily = triggers.some(function(trigger) {
     return trigger.getHandlerFunction() === 'sendDailyTaskDigest' || trigger.getHandlerFunction() === 'sendTaskDigest';
   });
-  if (existing.length) return response_({ installed: false, message: 'Trigger sudah wujud.' });
-  ScriptApp.newTrigger('sendDailyTaskDigest').timeBased().atHour(8).nearMinute(30).everyDays(1).inTimezone('Asia/Kuala_Lumpur').create();
-  return response_({ installed: true });
+  const hasDean = triggers.some(function(trigger) {
+    return trigger.getHandlerFunction() === 'sendWeeklyDeanReport';
+  });
+  let createdDaily = false, createdDean = false;
+  if (!hasDaily) {
+    ScriptApp.newTrigger('sendDailyTaskDigest').timeBased().atHour(8).nearMinute(30).everyDays(1).inTimezone('Asia/Kuala_Lumpur').create();
+    createdDaily = true;
+  }
+  if (!hasDean) {
+    ScriptApp.newTrigger('sendWeeklyDeanReport').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(16).nearMinute(30).inTimezone('Asia/Kuala_Lumpur').create();
+    createdDean = true;
+  }
+  const installedNow = createdDaily || createdDean;
+  const result = response_({
+    installed: installedNow,
+    dailyInstalled: hasDaily || createdDaily,
+    deanInstalled: hasDean || createdDean,
+    createdDaily: createdDaily,
+    createdDean: createdDean,
+    message: installedNow ? 'Trigger dikemas kini.' : 'Kedua-dua trigger sudah wujud.'
+  });
+  Logger.log(JSON.stringify(result));
+  return result;
 }
-
 
 /** Admin: switches the digest e-mail mirror on or off (script property NOTIFY_EMAIL). */
 function setDigestSetting(enabled) {
@@ -2661,7 +2969,7 @@ function setDigestSetting(enabled) {
   return response_({ notifyEmail: on ? 'on' : 'off' });
 }
 
-/** Admin: digest configuration status. */
+/** Admin: digest + weekly Dean report configuration status. */
 function getDigestStatus() {
   const context = orgIdentity_();
   if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat status digest.');
@@ -2669,12 +2977,41 @@ function getDigestStatus() {
   const triggers = ScriptApp.getProjectTriggers().map(function(t) {
     return { handler: t.getHandlerFunction(), type: String(t.getEventType()) };
   });
+  let aliases = [];
+  let aliasError = '';
+  try { aliases = moduleMailAliases_(); } catch (error) { aliasError = String(error && error.message || error); }
+  const dean = deanOfficers_(context.ss);
+  const handlers = triggers.map(function(t) { return t.handler; });
   return response_({
     notifyEmail: clean_(props.getProperty('NOTIFY_EMAIL')) || 'off',
     lastDigestDate: clean_(props.getProperty('LAST_DIGEST_DATE')) || '',
+    lastDeanReportDate: clean_(props.getProperty('LAST_DEAN_REPORT_DATE')) || '',
     triggers: triggers,
-    isWorkdayToday: digestIsWorkday_()
+    isWorkdayToday: digestIsWorkday_(),
+    mailFrom: MODULE_MAIL_FROM_,
+    mailAliasReady: aliases.indexOf(MODULE_MAIL_FROM_) !== -1,
+    mailAliasError: aliasError,
+    deanRecipients: dean.map(function(r) { return { email: r.email, name: r.name }; }),
+    dailyTriggerInstalled: handlers.indexOf('sendDailyTaskDigest') !== -1 || handlers.indexOf('sendTaskDigest') !== -1,
+    deanTriggerInstalled: handlers.indexOf('sendWeeklyDeanReport') !== -1
   });
+}
+
+/** Admin helper to run from the Apps Script editor: checks Gmail alias pps@unisza.edu.my. */
+function getMailSenderStatus() {
+  const context = orgIdentity_();
+  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menyemak status penghantar emel.');
+  let aliases = [];
+  let error = '';
+  try { aliases = moduleMailAliases_(); } catch (e) { error = String(e && e.message || e); }
+  const status = {
+    sender: MODULE_MAIL_FROM_,
+    aliasReady: aliases.indexOf(MODULE_MAIL_FROM_) !== -1,
+    aliases: aliases,
+    error: error
+  };
+  Logger.log(JSON.stringify(status));
+  return status;
 }
 
 /** Admin: sends the digest HTML to one address as a test (does not touch LAST_DIGEST_DATE). */
@@ -2690,11 +3027,11 @@ function sendDigestTestMail(toEmail) {
   const html = buildDigestHtml_('Aman (ujian)', 'Ini emel UJIAN bagi digest harian. Dalam penghantaran sebenar, setiap penerima menerima satu emel dengan senarai tugasan masing-masing.', [
     { title: 'Tertunggak (' + overdue.length + ' keseluruhan)', tasks: overdue.slice(0, 6), includeRecipient: true },
     { title: 'Aktif (' + active.length + ' keseluruhan)', tasks: active.slice(0, 6), includeRecipient: true }
-  ], 'Ujian dihantar kepada ' + to + '. Trigger harian 8:30 pagi (Ahad-Khamis) akan menghantar secara automatik.');
+  ], 'Ujian dihantar kepada ' + to + '. Trigger harian 8:30 pagi (Ahad–Khamis) akan menghantar secara automatik.');
   const todayKey = digestDateKey_();
-  MailApp.sendEmail({ to: to, subject: '[GGN] UJIAN · Digest Tugasan Harian · ' + todayKey, htmlBody: html, body: digestHtmlToText_(html) });
+  sendModuleMail_({ to: to, subject: '[GGN] UJIAN · Digest Tugasan Harian · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
   writeAudit_(ss, 'Digest', todayKey, 'TEST_SENT', '', '', context.identity, { to: to });
-  return response_({ sent: true, to: to });
+  return response_({ sent: true, to: to, from: MODULE_MAIL_FROM_ });
 }
 
 function HEALTH_LABEL_FOR_DIGEST_(health) {
