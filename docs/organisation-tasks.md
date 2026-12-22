@@ -215,7 +215,7 @@ serialisation limit. The UI never reads AuditLog, so it is now omitted from the
 bootstrap response (still written server-side). Payload dropped from ~171 KB to
 ~38 KB. Verified both `/exec` and `/exec?board=1` load again (v38/v39).
 
-## Rich daily digest (v32)
+## Rich daily digest (v32) & module e-mail (v42+)
 
 `sendDailyTaskDigest(force)`:
 
@@ -235,15 +235,73 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
 - Settings → Digest panel offers Hantar sekarang, Pratonton emel and Pasang
   trigger 8:30 pagi.
 
-### Enabling the digest (2026-12-18)
+### Enabling the digest (updated 2026-12-22)
 
 1. `setDigestSetting(true)` → `NOTIFY_EMAIL=on` (done).
-2. `installTaskDigestTrigger()` → needs the `script.scriptapp` scope; the
-   deploying account must authorise once from the Apps Script editor (run
-   `installTaskDigestTrigger`). Until then the trigger call returns an
-   authorisation error.
-3. `sendDigestTestMail('fathurrahman@unisza.edu.my')` sends a test copy without
-   touching `LAST_DIGEST_DATE`.
+2. Add **pps@unisza.edu.my** as a Gmail **Send mail as** alias on the deploying
+   account (fathurrahman@unisza.edu.my): Gmail → Settings → Accounts and
+   Import → "Send mail as" → Add another email address, name **PPS GGN**,
+   verify the code sent to pps@. All module e-mail now uses
+   `GmailApp.sendEmail(..., { from: 'pps@unisza.edu.my', replyTo: 'pps@unisza.edu.my' })`
+   and will refuse to send (AuditLog `DIGEST_FAILED` / `EMAIL_FAILED`) until
+   the alias is present, rather than silently falling back to the deployer.
+3. Run `getMailSenderStatus()` in the Apps Script editor once and approve the
+   new **Gmail** permission (`https://mail.google.com/`); the log prints the
+   alias list and `aliasReady: true`.
+4. Run `installTaskDigestTrigger()` in the editor (approve `script.scriptapp`
+   if prompted). It ensures both triggers exist and logs `aliasReady` plus
+   the active Dean recipients:
+   - daily digest `sendDailyTaskDigest` — every day 08:30 Asia/Kuala_Lumpur;
+     the handler itself skips Friday/Saturday.
+   - weekly Dean report `sendWeeklyDeanReport` — **Khamis 16:30
+     Asia/Kuala_Lumpur**.
+5. `sendDigestTestMail('fathurrahman@unisza.edu.my')` or
+   `sendDeanReportTestMail('fathurrahman@unisza.edu.my')` sends a test copy
+   without touching `LAST_DIGEST_DATE` / `LAST_DEAN_REPORT_DATE`.
+
+### E-mail design & weekly Dean report (v42–v45)
+
+- **Sender**: every module e-mail (daily digest, issuer digest, task
+  notifications, test mails and Dean report) is sent from
+  **pps@unisza.edu.my** ("PPS GGN") via GmailApp. Requires the `mail.google.com`
+  scope and the verified Gmail send-as alias.
+- **Buttons**: every HTML e-mail has three button-only calls to action — the
+  raw URL is hidden in the `href`, only the button label is shown — plus an
+  inline GGN·Pulse logo (`cid:pulseLogo`, resized JPEG stored in
+  `assets/ggn-pulse-logo.jpg`):
+  - **Quick Dashboard** → `https://go.ggnpps.workers.dev/task-dashboard`
+  - **Full Dashboard** → `https://go.ggnpps.workers.dev/ggn-tactical`
+  - **GGN·Pulse Apps** → `https://ggn-task.netlify.app/`
+  The plain-text fallback keeps the URLs on separate lines for text-only
+  clients; the preview functions swap the cid for a data URI so the logo
+  shows in the preview tab.
+- **Weekly Dean report**: `sendWeeklyDeanReport(force)` runs every **Thursday
+  4:30 pm Asia/Kuala_Lumpur** (`onWeekDay(THURSDAY).atHour(16).nearMinute(30)`),
+  sent **regardless of task status**. It lists all non-draft tasks grouped
+  into Tertunggak / Aktif / Selesai / Dibatalkan with a counts strip
+  (Jumlah, Aktif, Selesai, Tertunggak, Dibatalkan), recipient and department.
+  Recipient is resolved dynamically from the active **DEAN** appointment —
+  verified as **Prof. Madya Dr. Is. Mutia Sobihah binti Abd Halim
+  <mutiasobihah@unisza.edu.my>**. De-duplicates per Thursday via
+  `LAST_DEAN_REPORT_DATE`; `force=true` bypasses day/duplicate checks.
+  `previewDeanWeeklyReport()` (admin) returns HTML/counts/recipient without
+  sending.
+- **Duty-day bug fixed**: trigger handlers receive an event object, so
+  `sendDailyTaskDigest(force)` previously treated it as truthy `force=true` and
+  skipped the workday/duplicate guards. Both handlers now require
+  `force === true` explicitly; `triggerAdminContext_()` also falls back to
+  `Session.getEffectiveUser()` in trigger context.
+- **Settings → Digest panel** now shows sender alias readiness, trigger
+  presence, active Dean recipient, last run dates and offers preview/send for
+  both the daily digest and the weekly Dean report plus a combined
+  "Pasang / semak trigger" action.
+
+**Live status 2026-12-22 (v45)**: code deployed; Dean recipient resolved as
+above; previews generated. Outstanding until the deploying account performs
+the editor steps: add the pps@ Gmail alias, approve Gmail + `script.scriptapp`
+scopes by running `getMailSenderStatus` then `installTaskDigestTrigger`. The
+daily trigger already exists (last run 2026-12-22 08:24 MYT); the weekly Dean
+trigger is created by that editor run.
 
 ## Daily digest
 
@@ -498,9 +556,10 @@ patch was caught and fixed in the same session.
 ## Optional e-mail mirror
 
 Set the script property `NOTIFY_EMAIL=on` to mirror in-app notifications by
-e-mail (MailApp, sent as the deploying account). Failures are written to
-AuditLog as `EMAIL_FAILED` and never block the task operation. Leave it unset to
-stay in-app only.
+e-mail. Since v42 uses GmailApp with from/replyTo **pps@unisza.edu.my** and the
+same button footer/GGN·Pulse logo; requires the Gmail scope. Failures are
+written to AuditLog as `EMAIL_FAILED` and never block the task operation.
+Leave it unset to stay in-app only.
 
 ## Deployment
 
