@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const state={token:null,data:null,page:'tasks',scope:'mine',department:'',query:'',appointment:'',person:'',config:null,detail:null,detailId:null,busy:false,loading:false,epoch:0,detailEpoch:0};
+const state={token:null,data:null,page:'tasks',scope:'mine',department:'',query:'',appointment:'',person:'',config:null,detail:null,detailId:null,busy:false,loading:false,epoch:0,detailEpoch:0,orgView:'auto',orgCollapsed:new Set()};
 const labels={PLANNING:'Perancangan',ONGOING:'Dalam pelaksanaan',COMPLETED:'Selesai',OVERDUE:'Tertunggak',DUE_TODAY:'Hari ini',DUE_SOON:'Hampir tamat',ON_TRACK:'Mengikut jadual',NO_DEADLINE:'Tiada tarikh',COMPLETED_ON_TIME:'Selesai tepat masa',COMPLETED_LATE:'Selesai lewat',CANCELLED:'Dibatalkan'};
 const roles={PPS_ADMIN:'PPS Admin',DEPARTMENT_LEAD:'Ketua jabatan',STAFF:'Staf',VIEWER:'Pembaca'};
 const priority={URGENT:'Segera',HIGH:'Tinggi',NORMAL:'Normal',LOW:'Rendah'};
@@ -27,6 +27,7 @@ function bar(t){const p=el('progress','bar');p.max=100;p.value=num(t.progress);p
 function empty(parent,text){parent.replaceChildren(el('div','empty',text));}
 function skeleton(parent){parent.replaceChildren(el('div','loading'),el('div','loading'),el('div','loading'));}
 function signout(message='Anda telah log keluar.'){
+  state.orgCollapsed.clear();state.orgView='auto';
   state.epoch++;state.detailEpoch++;state.token=null;state.data=null;state.detail=null;state.detailId=null;state.busy=false;state.loading=false;
   if($('task-dialog').open)$('task-dialog').close();
   for(const id of ['tasks','org-list','notifications','detail-body'])$(id).replaceChildren();
@@ -152,36 +153,101 @@ function statusStrip(tasks){
   });
   return strip;
 }
+const orgScreen=window.matchMedia('(min-width:1024px)');
+function applyOrgLayout(){
+  const container=$('org-list');
+  const layout=state.orgView==='auto'?(orgScreen.matches?'chart':'list'):state.orgView;
+  const changed=container.dataset.layout!==layout;
+  container.dataset.layout=layout;
+  if(changed&&layout==='chart')container.querySelectorAll('.org-viewport').forEach(v=>{v.scrollLeft=Math.max(0,(v.scrollWidth-v.clientWidth)/2);});
+  container.querySelectorAll('[data-org-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.orgView===state.orgView)));
+}
+orgScreen.addEventListener('change',applyOrgLayout);
 function renderOrg(){
   const org=state.data.org, tasks=state.data.tasks||[];
   const positions=new Map(org.positions.map(p=>[p.positionId,p]));
-  const container=$('org-list');container.replaceChildren();
+  const tasksByAppointment=new Map();
+  for(const task of tasks){
+    const id=task.assignment?.recipientAppointmentId;
+    if(id){if(!tasksByAppointment.has(id))tasksByAppointment.set(id,[]);tasksByAppointment.get(id).push(task);}
+  }
+  const container=$('org-list');
+  const oldScroll=new Map([...container.querySelectorAll('.org-viewport')].map(v=>[v.dataset.departmentId,v.scrollLeft]));
+  container.replaceChildren();
+  const toolbar=el('div','org-toolbar');
+  const options=el('div','org-view-options');options.setAttribute('role','group');options.setAttribute('aria-label','Paparan organisasi');
+  for(const [mode,label] of [['auto','Auto'],['chart','Carta'],['list','Senarai']]){
+    const control=btn(label,'org-view-button',()=>{state.orgView=mode;applyOrgLayout();});
+    control.dataset.orgView=mode;options.append(control);
+  }
+  append(toolbar,options,el('span','small org-chart-hint','Leret melintang untuk melihat carta penuh.'));
+  container.append(toolbar);
+  let branchSerial=0;
   for(const dept of org.departments){
-    const section=append(el('section','org-dept'),el('h3','',dept.nameMY));
+    const section=el('section','org-dept');
     const nodes=org.nodes.filter(n=>n.departmentId===dept.departmentId).sort((a,b)=>(Number(a.displayOrder)||0)-(Number(b.displayOrder)||0));
     const ids=new Set(nodes.map(n=>n.nodeId));const visited=new Set();
+    const childMap=new Map();
+    for(const n of nodes){if(!childMap.has(n.parentNodeId))childMap.set(n.parentNodeId,[]);childMap.get(n.parentNodeId).push(n);}
+    const appointments=new Map();
+    for(const a of org.appointments){if(a.departmentId===dept.departmentId&&!a.vacant&&!appointments.has(a.positionId))appointments.set(a.positionId,a);}
+    const officerIds=new Set(nodes.map(n=>appointments.get(n.positionId)?.appointmentId).filter(Boolean));
+    const relevant=[...officerIds].flatMap(id=>tasksByAppointment.get(id)||[]);
+    const open=relevant.filter(active), overdue=open.filter(t=>t.deadlineHealth==='OVERDUE').length;
+    append(section,append(el('div','org-dept-head'),el('h3','',dept.nameMY),el('p','small org-dept-summary',officerIds.size+' pegawai · '+open.length+' aktif · '+overdue+' tertunggak · '+relevant.filter(done).length+' siap')));
+    const viewport=el('div','org-viewport');viewport.dataset.departmentId=String(dept.departmentId);viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label','Carta '+dept.nameMY);
+    const tree=el('ul','org-tree');
     function branch(node){
       if(visited.has(node.nodeId))return null;visited.add(node.nodeId);
       const position=positions.get(node.positionId);
-      const appointment=org.appointments.find(a=>a.positionId===node.positionId&&a.departmentId===dept.departmentId&&!a.vacant);
-      const assigned=appointment?tasks.filter(t=>t.assignment?.recipientAppointmentId===appointment.appointmentId):[];
+      const appointment=appointments.get(node.positionId);
+      const title=position?.titleMY||'Jawatan';
+      const name=appointment?(appointment.displayName||'Pegawai'):'Kosong';
+      const assigned=appointment?tasksByAppointment.get(appointment.appointmentId)||[]:[];
+      const group=el('div','org-card-wrap');
       const b=btn('','org-node',()=>{
         state.query='';$('search').value='';state.department='';$('department').value='';
-        navigate('tasks','all');state.appointment=appointment.appointmentId;state.person=appointment.displayName||position?.titleMY||'Pegawai';renderTasks();
+        navigate('tasks','all');state.appointment=appointment.appointmentId;state.person=appointment.displayName||title;renderTasks();
       });
       b.disabled=!appointment;
-      append(b,el('strong','',position?.titleMY||'Jawatan'),el('span','small',appointment?(appointment.displayName||'Pegawai') :'Kosong'));
-      if(appointment)b.append(statusStrip(assigned));
-      const wrap=append(el('div','org-branch'),b);
-      nodes.filter(n=>n.parentNodeId===node.nodeId).forEach(n=>append(wrap,branch(n)));
+      const avatar=el('span','org-avatar',title.slice(0,1).toUpperCase());avatar.setAttribute('aria-hidden','true');
+      append(b,append(el('span','org-person'),avatar,append(el('span','org-person-text'),el('strong','',title),el('span','small',name))));
+      if(appointment)append(b,statusStrip(assigned),el('span','org-open','Lihat tugasan →'));
+      group.append(b);
+      const wrap=append(el('li','org-branch'),group);
+      const children=el('ul','org-children');
+      for(const n of childMap.get(node.nodeId)||[])append(children,branch(n));
+      if(children.childElementCount){
+        group.classList.add('has-children');
+        const key=String(dept.departmentId)+':'+String(node.nodeId);
+        children.id='org-children-'+(++branchSerial);
+        const toggle=btn('','org-toggle',()=>{
+          if(state.orgCollapsed.has(key))state.orgCollapsed.delete(key);else state.orgCollapsed.add(key);
+          sync();
+        });
+        toggle.setAttribute('aria-controls',children.id);
+        function sync(){
+          const collapsed=state.orgCollapsed.has(key);
+          children.hidden=collapsed;
+          toggle.textContent=collapsed?'+':'−';
+          toggle.setAttribute('aria-expanded',String(!collapsed));
+          toggle.setAttribute('aria-label',(collapsed?'Buka ':'Kecilkan ')+'cabang '+title);
+        }
+        sync();group.append(toggle);wrap.append(children);
+      }
       return wrap;
     }
-    nodes.filter(n=>!n.parentNodeId||!ids.has(n.parentNodeId)).forEach(n=>append(section,branch(n)));
-    nodes.filter(n=>!visited.has(n.nodeId)).forEach(n=>append(section,branch(n)));
-    if(!nodes.length)append(section,el('p','small','Tiada struktur aktif.'));
+    nodes.filter(n=>!n.parentNodeId||!ids.has(n.parentNodeId)).forEach(n=>append(tree,branch(n)));
+    nodes.filter(n=>!visited.has(n.nodeId)).forEach(n=>append(tree,branch(n)));
+    if(nodes.length)append(section,append(viewport,tree));
+    else append(section,el('p','small','Tiada struktur aktif.'));
     append(container,section);
   }
   if(!org.departments.length)empty(container,'Tiada jabatan aktif.');
+  applyOrgLayout();
+  if(container.dataset.layout==='chart')container.querySelectorAll('.org-viewport').forEach(v=>{
+    v.scrollLeft=oldScroll.has(v.dataset.departmentId)?oldScroll.get(v.dataset.departmentId):Math.max(0,(v.scrollWidth-v.clientWidth)/2);
+  });
 }
 function renderNotifications(){
   const notices=state.data.notifications||[];
