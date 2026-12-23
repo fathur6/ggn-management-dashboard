@@ -314,21 +314,31 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
   both the daily digest and the weekly Dean report plus a combined
   "Pasang / semak trigger" action.
 
-**Live status 2026-12-23 (v47)**: Dean report redesigned as the weekly
-Disiapkan/Lewat/Dirancang executive report. Owner account
-`pps_tdakademik@unisza.edu.my` already has the `pps@unisza.edu.my` send-as
-alias; editor permission granted to fathurrahman@unisza.edu.my. In the
-previous session (editor as fathurrahman) Gmail + script.scriptapp scopes
-were granted and two triggers were installed under fathurrahman
-(`sendDailyTaskDigest` last run 2026-12-22 08:24 MYT, `sendWeeklyDeanReport`
-created 2026-12-22 22:37 MYT). **Still pending:** the web app executes as the
-owner `pps_tdakademik@unisza.edu.my`, which must sign in to the Apps Script
-editor once and approve the Gmail + script.scriptapp scopes; then delete the
-fathurrahman-owned triggers and rerun `installTaskDigestTrigger` as the owner
-so both triggers execute under `pps_tdakademik` and send via its pps@ alias.
-Until then web-app `getDigestStatus` shows permission errors and web-app
-notification e-mails fail (logged as `EMAIL_FAILED`), and the
-fathurrahman-owned triggers will not have a verified pps@ alias.
+**Live status 2026-12-23 (v50) — e-mel disahkan berfungsi:** owner account
+`pps_tdakademik@unisza.edu.my` signed in via the browse admin profile
+(`chrome-amans-macbook-air-2026-3`, set as preferred browser) and granted
+the Gmail + script.scriptapp scopes in the Apps Script editor. The owner
+already has the `pps@unisza.edu.my` send-as alias on that account. Fathurrahman's
+duplicate triggers were deleted; the two remaining triggers are owned by
+`pps_tdakademik` (`sendDailyTaskDigest` 08:30 daily and `sendWeeklyDeanReport`
+Thursday 16:30 MYT). Code now permits the script owner identity in digest/
+Dean/trigger management functions (`canManageDigest_`) without changing
+People roles; web-app calls by fathurrahman still require PPS_ADMIN.
+Verified live:
+- `sendDigestTestMail()` as owner delivered to pps_tdakademik inbox from
+  **PPS GGN <pps@unisza.edu.my>** at 08:17 MYT; header logo and inline icons
+  rendered; three buttons resolve to the correct URLs with no visible raw
+  URL text (links: task-dashboard, ggn-tactical, ggn-task.netlify.app).
+- `sendDeanReportTestMail()` delivered at 08:20 MYT from
+  **PPS GGN <pps@unisza.edu.my>** with the executive report: Jumlah 5 /
+  Disiapkan 2 / Lewat 1 / Dirancang 2 / Dibatalkan 0, "Telah Disiapkan"
+  rows with `Siap: 2026-12-21` etc, "Lewat" and "Dirancang" sections.
+- Settings → Digest panel now reports Penghantar `pps@unisza.edu.my`, alias
+  sedia, both triggers ada, Dean recipient
+  `mutiasobihah@unisza.edu.my`; no permission errors.
+
+Minor cleanup left: an unverified `PPS GGN <pps@unisza.edu.my>` send-as entry
+still shows on fathurrahman's Gmail; it is unused and can be deleted any time.
 
 ## Daily digest
 
