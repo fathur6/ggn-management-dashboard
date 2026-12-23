@@ -372,6 +372,56 @@ function renderAttachments(body,d){
   }
   body.append(ls);if(p.attachmentRead)renderAttachmentList(d);
 }
+function checklistStats(items){
+  const total=items.reduce((sum,item)=>sum+Math.round(num(item.percent)),0);
+  const checked=items.filter(item=>item.done);
+  return {total,checked:checked.length,progress:Math.min(100,checked.reduce((sum,item)=>sum+Math.round(num(item.percent)),0)),weighted:total>0};
+}
+function checklistPercentInput(value,label){
+  const n=el('input');n.type='number';n.inputMode='numeric';n.min='0';n.max='100';n.step='1';n.value=String(value);n.setAttribute('aria-label',label);return n;
+}
+function validChecklistPercent(input){
+  const value=input.value.trim()===''?0:Number(input.value);
+  if(input.validity.badInput||!Number.isFinite(value)||value<0||value>100){error('detail-error','Peratus item mesti antara 0 dan 100.');return null;}
+  return Math.round(value);
+}
+function weightedChecklist(d){
+  const t=d.task,p=d.permissions||{},items=d.checklist||[],stats=checklistStats(items),editable=!!p.checklist,bridgeReady=Number(d.bridgeVersion)>=3;
+  const cs=section('Senarai semak kemajuan');
+  const totals=append(el('div','checklist-summary'),el('span','small',stats.checked+'/'+items.length+' item siap'),el('strong',stats.total===100?'check-total good':'check-total warning','Jumlah: '+stats.total+'%'));
+  cs.append(totals);
+  if(stats.weighted){append(cs,el('p','small','Kemajuan dikira secara automatik daripada jumlah % item yang ditanda (maksimum 100%).'),bar(t));}
+  else if(items.length)cs.append(el('p','small','Tetapkan peratus item untuk mengira kemajuan secara automatik.'));
+  if(editable&&!bridgeReady)cs.append(el('p','checklist-warning','Kemas kini backend PPS diperlukan untuk menambah, menyunting peratus atau memadam item. Item sedia ada masih boleh ditanda.'));
+  const me=state.data?.org?.me||{};
+  for(const item of items){
+    const row=el('div','weighted-check-row'+(item.done?' checked':''));
+    const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=!!item.done;checkbox.disabled=!editable;checkbox.setAttribute('aria-label','Tandakan '+item.text);
+    checkbox.addEventListener('change',()=>{const done=checkbox.checked;checkbox.checked=!!item.done;mutate('checklistSet',{itemId:item.itemId,done});});
+    const percent=checklistPercentInput(Math.round(num(item.percent)),'Peratus untuk '+item.text);percent.disabled=!editable||!bridgeReady;
+    const percentGroup=append(el('div','check-percent'),percent,el('span','small','%'));
+    const desc=append(el('div','check-description'),el('span','check-text',item.text||''));
+    if(item.done)desc.append(el('small','small','Siap oleh: '+(item.doneByName||item.doneBy||'—')));
+    const controls=el('div','check-controls');
+    if(editable&&bridgeReady){
+      const save=btn('Simpan %','secondary check-save',()=>{const value=validChecklistPercent(percent);if(value!==null&&value!==Math.round(num(item.percent)))mutate('checklistSet',{itemId:item.itemId,percent:value});});
+      save.hidden=true;percent.addEventListener('input',()=>{save.hidden=false;});
+      percent.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save.click();}});
+      controls.append(save);
+      const canDelete=t.isIssuer||t.isRecipient||me.role==='PPS_ADMIN'||(me.email&&String(item.createdBy||'').toLowerCase()===String(me.email).toLowerCase());
+      if(canDelete)controls.append(btn('Padam','check-delete',()=>{if(window.confirm('Padam item checklist ini?'))mutate('checklistDelete',{itemId:item.itemId});}));
+    }
+    append(row,checkbox,percentGroup,desc,controls.childElementCount?controls:null);cs.append(row);
+  }
+  if(!items.length)cs.append(el('p','small','Belum ada item checklist.'));
+  if(editable&&bridgeReady){
+    const input=el('input');input.placeholder='Tambah item checklist';input.maxLength=300;input.setAttribute('aria-label','Item checklist baharu');
+    const percent=checklistPercentInput(10,'Peratus item baharu');
+    const add=btn('Tambah','primary',()=>{const value=validChecklistPercent(percent);if(input.value.trim()&&value!==null)mutate('checklistAdd',{text:input.value.trim(),percent:value});});
+    append(cs,append(el('div','weighted-check-add'),input,append(el('div','check-percent'),percent,el('span','small','%')),add));
+  }
+  return cs;
+}
 function renderDetail(){
   const d=state.detail,t=d.task,p=d.permissions||{};const body=$('detail-body');body.replaceChildren();$('detail-title').textContent=t.title||'Tugasan';
   const summary=section('');
@@ -385,7 +435,8 @@ function renderDetail(){
   if(!d.bridgeVersion)body.append(el('p','small','Fungsi delegasi, sunting arahan dan fail memerlukan kemas kini backend PPS.'));
   if(p.progress||p.complete||p.acknowledge||p.cancel||p.reopen){
     const s=section('Kemas kini kemajuan'),form=el('div','form-grid');const note=el('textarea');note.maxLength=1000;note.placeholder='Catatan kemajuan (pilihan)';note.rows=2;
-    if(p.progress){
+    if(p.progress&&checklistStats(d.checklist||[]).weighted){form.append(el('p','small','Kemajuan dikemas kini melalui senarai semak di bawah.'),bar(t));}
+    else if(p.progress){
       const range=el('input');range.type='range';range.min=0;range.max=99;range.value=Math.min(num(t.progress),99);range.setAttribute('aria-label','Kemajuan baharu');
       const value=el('strong','progress-label',range.value+'%');range.addEventListener('input',()=>value.textContent=range.value+'%');
       append(form,append(el('div','range-row'),range,value),labeledField('Catatan',note),btn('Simpan kemajuan','primary',()=>mutate('progress',{progress:Number(range.value),note:note.value,version:t.version})));
@@ -397,17 +448,7 @@ function renderDetail(){
     if(p.reopen)row.append(btn('Buka semula','secondary',()=>openReason(body,t,'reopen')));
     append(form,row);s.append(form);body.append(s);
   }
-  const checklist=d.checklist||[],cs=section('Checklist · '+checklist.filter(c=>c.done).length+'/'+checklist.length);
-  for(const item of checklist){
-    const row=el('label','check-row'+(item.done?' done':''));const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=!!item.done;checkbox.disabled=!p.checklist;
-    const desc=el('span','',item.text||'');
-    if(item.doneByName)desc.append(el('small','',item.doneByName));
-    checkbox.addEventListener('change',()=>{const next=checkbox.checked;checkbox.checked=!!item.done;mutate('checklistSet',{itemId:item.itemId,done:next});});
-    append(row,checkbox,desc);cs.append(row);
-  }
-  if(!checklist.length)cs.append(el('p','small','Belum ada item checklist.'));
-  if(p.checklist){const input=el('input');input.placeholder='Tambah item checklist';input.maxLength=300;input.setAttribute('aria-label','Item checklist baharu');const b=btn('Tambah','primary',()=>{if(input.value.trim())mutate('checklistAdd',{text:input.value.trim()});});append(cs,append(el('div','form-row'),input,b));}
-  body.append(cs);
+  body.append(weightedChecklist(d));
   renderAttachments(body,d);
   const comments=section('Perbincangan · '+(d.comments||[]).length);
   for(const c of d.comments||[]){append(comments,append(el('div','comment'),el('strong','',c.authorName||'Pegawai'),el('div','small',fmtStamp(c.createdAt)),el('p','',c.message||'')));}

@@ -154,3 +154,23 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
 .danger-button{color:var(--red);background:var(--surface)}
 .attachment-files{border-top:1px solid var(--border);margin:9px 0;padding-top:8px}
 @media(max-width:480px){.detail-people{grid-template-columns:1fr;gap:5px;padding:12px}.detail-arrow{transform:rotate(90deg);text-align:center}.detail-person{gap:2px}.detail-top-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.detail-top-actions button:only-child{grid-column:1/-1}.detail-section .action-buttons button{flex:1 1 125px}.detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Weighted checklist — mobile-first layout */
+.checklist-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.check-total{font-size:13px}.check-total.good{color:var(--accent)}.check-total.warning{color:var(--amber)}
+.checklist-warning{padding:10px;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:12px}
+.weighted-check-row{display:grid;grid-template-columns:28px 75px minmax(0,1fr) auto;align-items:center;gap:9px;background:var(--bg);border-radius:11px;padding:10px;margin:7px 0;min-width:0}
+.weighted-check-row>input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:var(--accent);margin:0}
+.check-percent{display:flex;align-items:center;gap:4px;min-width:0}
+.check-percent input{width:56px;min-width:0;max-width:100%;min-height:44px;text-align:center;font-weight:700;padding:6px 2px;border:1px solid var(--border);border-radius:9px;background:var(--surface);appearance:textfield}
+.check-percent input::-webkit-inner-spin-button,.check-percent input::-webkit-outer-spin-button{appearance:none;margin:0}
+.check-description{min-width:0;overflow-wrap:anywhere;line-height:1.45;font-size:14px}
+.check-description small{display:block;margin-top:3px}
+.weighted-check-row.checked .check-text{color:var(--muted);text-decoration:line-through}
+.check-controls{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;align-items:center}
+.check-delete{color:var(--red);border:0;background:none;font-size:12px;font-weight:700;min-height:44px;padding:7px}
+.check-save{font-size:12px;padding:6px 8px;min-height:44px}
+.weighted-check-add{display:grid;grid-template-columns:minmax(0,1fr) 75px auto;align-items:center;gap:8px;margin-top:12px}
+.weighted-check-add>input{width:100%;min-width:0}
+@media(max-width:520px){.weighted-check-row{grid-template-columns:28px 72px minmax(0,1fr);gap:7px;padding:9px}.check-controls{grid-column:2/-1}.weighted-check-add{grid-template-columns:minmax(0,1fr) 75px auto}.weighted-check-add>button{padding:8px;font-size:12px}}
+@media(max-width:350px){.weighted-check-add>input{grid-column:1/-1}.weighted-check-add{grid-template-columns:75px 1fr}}

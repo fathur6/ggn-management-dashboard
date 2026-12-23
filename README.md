@@ -19,3 +19,7 @@ The v2 adapter enforces recipient/admin delegation according to Apps Script v53:
 ## Release v53.1 verification
 
 After publishing to the existing ggn-task project, reload the root URL and confirm the footer reads v53.1. The task drawer now loads versioned JavaScript and CSS. If the new drawer displays a backend-update notice, update the existing Apps Script API deployment using the v53 integration instructions above; do not enable delegation without server permission. A browser refresh alone cannot upgrade an old production deployment.
+
+## Release v55.1 — weighted checklist
+
+This UI displays checklist percentages and their total. Existing checklist items can still be checked with the v2 bridge. Percentage creation, editing and deletion require the weighted-checklist-capable v3 bridge and current Apps Script v54 or later; these controls fail closed on older bridges. The authoritative progress calculation remains in Apps Script; check/uncheck refreshes both task detail and the dashboard. Verify the footer reads v55.1.

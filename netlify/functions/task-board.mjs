@@ -2,7 +2,7 @@ import {OAuth2Client} from 'google-auth-library';
 import {createHmac,randomBytes} from 'node:crypto';
 
 const verifier = new OAuth2Client();
-const actions = new Set(['bootstrap','detail','acknowledge','progress','complete','checklistAdd','checklistSet','comment','notificationsRead','delegate','edit','cancel','reopen','attachments','attachmentUpload','linkAdd']);
+const actions = new Set(['bootstrap','detail','acknowledge','progress','complete','checklistAdd','checklistSet','checklistDelete','comment','notificationsRead','delegate','edit','cancel','reopen','attachments','attachmentUpload','linkAdd']);
 const header = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const reply = (status,body) => new Response(JSON.stringify(body),{status,headers:header});
 const fail = (status,message) => reply(status,{ok:false,message});
