@@ -174,7 +174,7 @@
           node.depth = depth;
           node.children.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
           if (!node.children.length) { node.x = cursor; cursor += CARD_W + GAP; return; }
-          node.children.forEach(function (child) { place(child, depth + 1); });
+          node.children.forEach(function (child) { const step = child.rowOffset === undefined || child.rowOffset === null || Number(child.rowOffset) === 0 ? 1 : Number(child.rowOffset); place(child, depth + step); });
           node.x = (node.children[0].x + node.children[node.children.length - 1].x) / 2;
         }
         roots.sort(function (a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
