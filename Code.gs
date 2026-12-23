@@ -1146,6 +1146,84 @@ function getOrganisationBootstrap() {
   });
 }
 
+const TASK_DELEGATES_HEADERS_ = ['delegationId', 'taskId', 'delegateUserId', 'delegateAppointmentId', 'delegateDepartmentId', 'delegateNameSnapshot', 'delegatePositionSnapshot', 'note', 'checklistItemId', 'checklistText', 'status', 'progress', 'completedAt', 'completedBy', 'createdBy', 'createdAt', 'updatedAt', 'isActive'];
+
+function ensureTaskDelegatesSheet_(ss) {
+  let sheet = ss.getSheetByName('OpTaskDelegates');
+  if (!sheet) {
+    sheet = ss.insertSheet('OpTaskDelegates');
+    sheet.getRange(1, 1, 1, TASK_DELEGATES_HEADERS_.length).setValues([TASK_DELEGATES_HEADERS_]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  const first = sheet.getRange(1, 1, 1, TASK_DELEGATES_HEADERS_.length).getValues()[0];
+  if (TASK_DELEGATES_HEADERS_.some(function(header, index) { return clean_(first[index]) !== header; })) {
+    throw new Error('Sheet "OpTaskDelegates" mempunyai header tidak dijangka.');
+  }
+  return sheet;
+}
+
+function taskDelegateEntries_(ss) {
+  const sheet = ss.getSheetByName('OpTaskDelegates');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+}
+
+function taskDelegatesFor_(ss, taskId) {
+  return taskDelegateEntries_(ss).filter(function(entry) {
+    return clean_(entry.record.taskId) === clean_(taskId) && String(entry.record.isActive).toLowerCase() !== 'false';
+  });
+}
+
+function taskDelegateReplace_(ss, row, record) {
+  ss.getSheetByName('OpTaskDelegates').getRange(row, 1, 1, TASK_DELEGATES_HEADERS_.length)
+    .setValues([TASK_DELEGATES_HEADERS_.map(function(header) { return record[header] === undefined ? '' : record[header]; })]);
+}
+
+function taskDelegateAppend_(ss, record) {
+  const sheet = ensureTaskDelegatesSheet_(ss);
+  sheet.appendRow(TASK_DELEGATES_HEADERS_.map(function(header) { return record[header] === undefined ? '' : record[header]; }));
+}
+
+function taskDelegateView_(record) {
+  const email = clean_(record.delegateUserId).toLowerCase();
+  return {
+    delegationId: clean_(record.delegationId), userId: email, email: email,
+    name: clean_(record.delegateNameSnapshot) || email,
+    position: clean_(record.delegatePositionSnapshot),
+    departmentId: clean_(record.delegateDepartmentId),
+    note: clean_(record.note), checklistItemId: clean_(record.checklistItemId), checklistText: clean_(record.checklistText),
+    status: clean_(record.status), progress: Number(record.progress || 0),
+    completedAt: record.completedAt || '', completedBy: clean_(record.completedBy).toLowerCase(),
+    createdAt: record.createdAt || ''
+  };
+}
+
+function completeTaskDelegates_(ss, taskId, actorEmail, now) {
+  if (!ss.getSheetByName('OpTaskDelegates')) return;
+  taskDelegatesFor_(ss, taskId).forEach(function(entry) {
+    taskDelegateReplace_(ss, entry.row, Object.assign({}, entry.record, {
+      status: 'COMPLETED', progress: 100, completedAt: now, completedBy: actorEmail, updatedAt: now
+    }));
+  });
+}
+
+function resetTaskDelegates_(ss, taskId, now) {
+  if (!ss.getSheetByName('OpTaskDelegates')) return;
+  taskDelegatesFor_(ss, taskId).forEach(function(entry) {
+    taskDelegateReplace_(ss, entry.row, Object.assign({}, entry.record, {
+      status: 'ONGOING', progress: 99, completedAt: '', completedBy: '', updatedAt: now
+    }));
+  });
+}
+
+function cancelTaskDelegates_(ss, taskId, now) {
+  if (!ss.getSheetByName('OpTaskDelegates')) return;
+  taskDelegatesFor_(ss, taskId).forEach(function(entry) {
+    taskDelegateReplace_(ss, entry.row, Object.assign({}, entry.record, { status: 'CANCELLED', updatedAt: now }));
+  });
+}
+
 function loadOperationalTasks_(ss) {
   const tasks = readOrgTable_(ss, 'OpTasks');
   const assignments = readOrgTable_(ss, 'OpTaskAssignments');
@@ -1155,8 +1233,20 @@ function loadOperationalTasks_(ss) {
     if (!assignmentsByTask[key]) assignmentsByTask[key] = [];
     assignmentsByTask[key].push(assignment);
   });
+  const delegateSheet = ss.getSheetByName('OpTaskDelegates');
+  const delegateRows = delegateSheet && delegateSheet.getLastRow() >= 2 ? readTable_(delegateSheet) : [];
+  const delegatesByTask = {};
+  delegateRows.forEach(function(record) {
+    if (String(record.isActive).toLowerCase() === 'false') return;
+    const key = clean_(record.taskId);
+    if (!delegatesByTask[key]) delegatesByTask[key] = [];
+    delegatesByTask[key].push(record);
+  });
   return tasks.map(function(task) {
-    return Object.assign({}, task, { assignments: assignmentsByTask[clean_(task.taskId)] || [] });
+    return Object.assign({}, task, {
+      assignments: assignmentsByTask[clean_(task.taskId)] || [],
+      delegates: delegatesByTask[clean_(task.taskId)] || []
+    });
   });
 }
 
@@ -1209,6 +1299,8 @@ function taskView_(task, me, peopleByEmail) {
   const accountable = (task.assignments || []).filter(function(assignment) {
     return clean_(assignment.assignmentRole || 'ACCOUNTABLE') === 'ACCOUNTABLE';
   })[0] || (task.assignments || [])[0] || null;
+  const meEmail = clean_(me && me.email).toLowerCase();
+  const delegates = (task.delegates || []).map(taskDelegateView_);
   return {
     taskId: task.taskId, taskCode: task.taskCode, title: task.title, description: task.description,
     issuerUserId: clean_(task.issuerUserId).toLowerCase(), issuerName: task.issuerNameSnapshot, issuerPosition: task.issuerPositionSnapshot,
@@ -1231,8 +1323,11 @@ function taskView_(task, me, peopleByEmail) {
       acknowledgedAt: accountable.acknowledgedAt,
       assignmentState: accountable.assignmentState || 'ASSIGNED'
     } : null,
-    isIssuer: clean_(task.issuerUserId).toLowerCase() === me.email,
-    isRecipient: accountable ? clean_(accountable.recipientUserId).toLowerCase() === me.email : false
+    delegates: delegates,
+    completedWith: delegates.filter(function(delegate) { return clean_(delegate.completedAt); }).map(function(delegate) { return { userId: delegate.userId, name: delegate.name }; }),
+    isIssuer: clean_(task.issuerUserId).toLowerCase() === meEmail,
+    isRecipient: accountable ? clean_(accountable.recipientUserId).toLowerCase() === meEmail : false,
+    isDelegate: delegates.some(function(delegate) { return delegate.userId === meEmail; })
   };
 }
 
@@ -1587,7 +1682,8 @@ function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
     })[0];
     if (!assignment) throw new Error('Assignment untuk tugasan ini tidak dijumpai.');
     const before = { task: located.record, assignment: assignment.record };
-    const outcome = mutator({ context: context, task: located.record, assignment: assignment.record });
+    const delegates = taskDelegatesFor_(ss, taskId);
+    const outcome = mutator({ context: context, task: located.record, assignment: assignment.record, delegates: delegates });
     const taskUpdate = Object.assign({}, located.record, outcome.task, { updatedAt: now_(), updatedBy: context.identity.email, version: Number(located.record.version) + 1 });
     const assignmentUpdate = Object.assign({}, assignment.record, outcome.assignment, { updatedAt: now_(), version: Number(assignment.record.version || 1) + 1 });
     orgReplace_(ss, 'OpTasks', located.row, taskUpdate);
@@ -1608,7 +1704,10 @@ function mutateTaskAssignment_(taskId, expectedVersion, mutator) {
       after: { status: taskUpdate.status, progress: taskUpdate.progress, dueDate: taskUpdate.dueDate },
       reason: outcome.reason || ''
     });
-    return response_({ task: jsonSafe_(taskView_(Object.assign({}, taskUpdate, { assignments: [assignmentUpdate] }), { email: context.identity.email }, {})) });
+    return response_({ task: jsonSafe_(taskView_(Object.assign({}, taskUpdate, {
+      assignments: [assignmentUpdate],
+      delegates: taskDelegatesFor_(ss, taskId).map(function(entry) { return entry.record; })
+    }), { email: context.identity.email }, {})) });
   } finally {
     lock.releaseLock();
   }
@@ -1722,8 +1821,15 @@ function delegateOperationalTask(payload) {
   payload = payload || {};
   const taskId = required_(payload.taskId, 'taskId');
   const expectedVersion = Number(payload.expectedVersion);
-  const toAppointmentId = required_(payload.toAppointmentId, 'toAppointmentId');
-  const note = clean_(payload.note).slice(0, 500);
+  const fallbackNote = clean_(payload.note).slice(0, 500);
+  const fallbackChecklistItemId = clean_(payload.checklistItemId);
+  let requested = [];
+  if (Array.isArray(payload.delegates) && payload.delegates.length) {
+    requested = payload.delegates;
+  } else if (payload.toAppointmentId) {
+    requested = [{ appointmentId: payload.toAppointmentId, note: payload.note, checklistItemId: payload.checklistItemId }];
+  }
+  if (!requested.length) throw new Error('Pilih sekurang-kurangnya seorang staf untuk didelegasikan.');
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -1745,50 +1851,131 @@ function delegateOperationalTask(payload) {
     const isAdmin = context.role === 'PPS_ADMIN';
     if (!isRecipient && !isAdmin) throw new Error('Hanya penerima semasa atau PPS Admin boleh mendelegasikan tugasan ini.');
     const delegationInfo = taskDelegateInfo_(ss, fromEmail);
-    const option = delegationInfo.options.filter(function(item) { return clean_(item.appointmentId) === clean_(toAppointmentId); })[0];
-    if (!option) throw new Error(delegationInfo.scope === 'ALL' ? 'Staf yang dipilih tidak sah.' : 'Staf yang dipilih bukan staf di bawah penerima semasa.');
+    const allowed = {};
+    delegationInfo.options.forEach(function(item) { allowed[clean_(item.appointmentId)] = item; });
+    const existing = taskDelegatesFor_(ss, taskId);
+    const existingEmails = {};
+    existing.forEach(function(entry) { existingEmails[clean_(entry.record.delegateUserId).toLowerCase()] = true; });
+    const checklistEntries = checklistRows_(ss, taskId);
     const now = now_();
-    const updatedTask = Object.assign({}, task, {
-      ownerDepartmentId: option.departmentId || task.ownerDepartmentId,
-      updatedAt: now, updatedBy: context.identity.email, version: Number(task.version || 1) + 1
+    const created = [];
+    const skipped = [];
+    requested.forEach(function(request) {
+      const appointmentId = clean_(request && request.appointmentId);
+      const option = allowed[appointmentId];
+      if (!option) throw new Error('Staf yang dipilih tidak sah.');
+      const email = clean_(option.email).toLowerCase();
+      if (!email || email === fromEmail || existingEmails[email]) { skipped.push(option.name || email); return; }
+      existingEmails[email] = true;
+      const note = clean_(request.note === undefined ? fallbackNote : request.note).slice(0, 500);
+      const checklistItemId = clean_(request.checklistItemId === undefined ? fallbackChecklistItemId : request.checklistItemId);
+      let checklistEntry = null;
+      if (checklistItemId) {
+        checklistEntry = checklistEntries.filter(function(entry) { return clean_(entry.record.itemId) === checklistItemId; })[0];
+        if (!checklistEntry) throw new Error('Item checklist yang dipetik tidak dijumpai.');
+      }
+      const record = {
+        delegationId: newId_('DELEGATION'), taskId: taskId,
+        delegateUserId: email, delegateAppointmentId: option.appointmentId,
+        delegateDepartmentId: option.departmentId, delegateNameSnapshot: option.name,
+        delegatePositionSnapshot: option.position, note: note,
+        checklistItemId: checklistEntry ? clean_(checklistEntry.record.itemId) : '',
+        checklistText: checklistEntry ? clean_(checklistEntry.record.text) : '',
+        status: task.status, progress: task.progress, completedAt: '', completedBy: '',
+        createdBy: context.identity.email, createdAt: now, updatedAt: now, isActive: true
+      };
+      taskDelegateAppend_(ss, record);
+      created.push({ record: record, option: option });
     });
-    const updatedAssignment = Object.assign({}, assignment, {
-      recipientUserId: option.email,
-      recipientAppointmentId: option.appointmentId,
-      recipientDepartmentId: option.departmentId,
-      recipientNameSnapshot: option.name,
-      recipientPositionSnapshot: option.position,
-      assignmentState: 'ASSIGNED',
-      acknowledgedAt: '',
-      status: task.status,
-      progress: task.progress,
-      updatedAt: now,
-      version: Number(assignment.version || 1) + 1
-    });
+    if (!created.length) {
+      throw new Error(skipped.length ? 'Staf dipilih sudah menjadi rakan delegasi atau tidak sah.' : 'Tiada staf sah untuk didelegasikan.');
+    }
+    const updatedTask = Object.assign({}, task, { updatedAt: now, updatedBy: context.identity.email, version: Number(task.version || 1) + 1 });
     orgReplace_(ss, 'OpTasks', located.row, updatedTask);
-    orgReplace_(ss, 'OpTaskAssignments', target.row, updatedAssignment);
-    const historyNote = 'Didelegasikan kepada ' + option.name + (option.position ? ' (' + option.position + ')' : '') + (note ? ': ' + note : '');
+    const names = created.map(function(item) { return item.option.name; });
+    const historyNote = 'Didelegasikan kepada ' + names.join(', ')
+      + (created.length === 1 && clean_(created[0].record.note) ? ': ' + clean_(created[0].record.note) : '')
+      + (created.length === 1 && clean_(created[0].record.checklistText) ? ' [Checklist: ' + clean_(created[0].record.checklistText) + ']' : '');
     orgAppend_(ss, 'OpTaskProgress', {
-      historyId: newId_('HISTORY'), taskId: taskId, assignmentId: assignment.assignmentId,
+      historyId: newId_('HISTORY'), taskId: taskId, assignmentId: clean_(assignment.assignmentId),
       previousStatus: task.status, newStatus: task.status,
       previousProgress: task.progress, newProgress: task.progress,
       updateNote: historyNote, updatedBy: context.identity.email, updatedAt: now
     });
-    notifyUser_(ss, option.email, taskId, 'TASK_DELEGATED', 'Tugasan didelegasikan kepada anda',
-      context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada anda.' + (note ? ' Nota: ' + note : ''));
+    created.forEach(function(item) {
+      const record = item.record;
+      let message = context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada anda.';
+      if (record.note) message += ' Nota: ' + record.note;
+      if (record.checklistText) message += ' Petikan checklist: ' + record.checklistText;
+      notifyUser_(ss, record.delegateUserId, taskId, 'TASK_DELEGATED', 'Tugasan didelegasikan kepada anda', message);
+    });
     const issuerEmail = clean_(task.issuerUserId).toLowerCase();
-    if (issuerEmail && issuerEmail !== context.identity.email && issuerEmail !== option.email) {
+    if (issuerEmail && issuerEmail !== context.identity.email && !created.some(function(item) { return item.record.delegateUserId === issuerEmail; })) {
       notifyUser_(ss, issuerEmail, taskId, 'TASK_DELEGATED', 'Tugasan didelegasikan',
-        context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada ' + option.name + '.');
+        context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada ' + names.join(', ') + '.');
     }
-    if (fromEmail && fromEmail !== context.identity.email && fromEmail !== option.email) {
-      notifyUser_(ss, fromEmail, taskId, 'TASK_DELEGATED_AWAY', 'Tugasan didelegasikan kepada orang lain',
-        context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada ' + option.name + '.');
+    if (fromEmail && fromEmail !== context.identity.email) {
+      notifyUser_(ss, fromEmail, taskId, 'TASK_DELEGATED', 'Tugasan didelegasikan',
+        context.person.displayName + ' telah mendeligasikan ' + task.taskCode + ' kepada ' + names.join(', ') + '.');
     }
     writeAudit_(ss, 'OperationalTask', taskId, 'DELEGATED', task.version, updatedTask.version, context.identity, {
-      from: fromEmail, to: option.email, toAppointmentId: option.appointmentId, note: note
+      from: fromEmail, to: created.map(function(item) { return item.record.delegateUserId; }),
+      note: fallbackNote, checklistItemId: fallbackChecklistItemId, count: created.length, skipped: skipped
     });
-    return response_({ task: jsonSafe_(taskView_(Object.assign({}, updatedTask, { assignments: [updatedAssignment] }), { email: context.identity.email }, {})) });
+    const updatedView = taskView_(Object.assign({}, updatedTask, {
+      assignments: [assignment],
+      delegates: taskDelegatesFor_(ss, taskId).map(function(entry) { return entry.record; })
+    }), { email: context.identity.email }, {});
+    return response_({ added: created.length, skipped: skipped, task: jsonSafe_(updatedView) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function removeTaskDelegate(payload) {
+  const context = orgIdentity_();
+  const ss = context.ss;
+  assertOrgReady_(ss);
+  payload = payload || {};
+  const taskId = required_(payload.taskId, 'taskId');
+  const delegationId = required_(payload.delegationId, 'delegationId');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const taskSheet = ss.getSheetByName('OpTasks');
+    const located = findById_(taskSheet, 'taskId', taskId);
+    const task = located.record;
+    if (clean_(task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
+    if (clean_(task.status) === 'COMPLETED') throw new Error('Tugasan telah selesai dan tidak boleh mengubah delegasi.');
+    const assignmentSheet = ss.getSheetByName('OpTaskAssignments');
+    const assignments = readTable_(assignmentSheet).map(function(assignment, index) { return { record: assignment, row: index + 2 }; });
+    const assignment = assignments.filter(function(entry) {
+      return clean_(entry.record.taskId) === clean_(taskId) && clean_(entry.record.assignmentRole || 'ACCOUNTABLE') === 'ACCOUNTABLE';
+    })[0];
+    if (!assignment) throw new Error('Assignment untuk tugasan ini tidak dijumpai.');
+    const fromEmail = clean_(assignment.record.recipientUserId).toLowerCase();
+    if (fromEmail !== context.identity.email && context.role !== 'PPS_ADMIN') {
+      throw new Error('Hanya penerima semasa atau PPS Admin boleh membuang rakan delegasi.');
+    }
+    const target = taskDelegatesFor_(ss, taskId).filter(function(entry) {
+      return clean_(entry.record.delegationId) === clean_(delegationId);
+    })[0];
+    if (!target) throw new Error('Rakan delegasi tidak dijumpai.');
+    const now = now_();
+    taskDelegateReplace_(ss, target.row, Object.assign({}, target.record, { isActive: false, updatedAt: now }));
+    const updatedTask = Object.assign({}, task, { updatedAt: now, updatedBy: context.identity.email, version: Number(task.version || 1) + 1 });
+    orgReplace_(ss, 'OpTasks', located.row, updatedTask);
+    orgAppend_(ss, 'OpTaskProgress', {
+      historyId: newId_('HISTORY'), taskId: taskId, assignmentId: clean_(assignment.record.assignmentId),
+      previousStatus: task.status, newStatus: task.status,
+      previousProgress: task.progress, newProgress: task.progress,
+      updateNote: 'Delegasi kepada ' + clean_(target.record.delegateNameSnapshot) + ' dibatalkan.',
+      updatedBy: context.identity.email, updatedAt: now
+    });
+    writeAudit_(ss, 'OperationalTask', taskId, 'DELEGATE_REMOVED', task.version, updatedTask.version, context.identity, {
+      delegationId: delegationId, delegate: clean_(target.record.delegateUserId)
+    });
+    return response_({ removed: true });
   } finally {
     lock.releaseLock();
   }
@@ -1796,17 +1983,24 @@ function delegateOperationalTask(payload) {
 
 function completeOperationalTask(taskId, note, expectedVersion) {
   return mutateTaskAssignment_(taskId, expectedVersion, function(state) {
-    if (clean_(state.assignment.recipientUserId).toLowerCase() !== state.context.identity.email && state.context.role !== 'PPS_ADMIN') {
-      throw new Error('Hanya pegawai bertanggungjawab boleh menyelesaikan tugasan ini.');
+    const isRecipient = clean_(state.assignment.recipientUserId).toLowerCase() === state.context.identity.email;
+    const isDelegate = (state.delegates || []).some(function(entry) {
+      return clean_(entry.record.delegateUserId).toLowerCase() === state.context.identity.email;
+    });
+    if (!isRecipient && !isDelegate && state.context.role !== 'PPS_ADMIN') {
+      throw new Error('Hanya pegawai bertanggungjawab, rakan delegasi atau PPS Admin boleh menyelesaikan tugasan ini.');
     }
     if (clean_(state.task.recordState) === 'CANCELLED') throw new Error('Tugasan telah dibatalkan.');
     const now = now_();
+    const delegateNames = (state.delegates || []).map(function(entry) { return clean_(entry.record.delegateNameSnapshot); }).filter(Boolean);
+    completeTaskDelegates_(state.context.ss, taskId, state.context.identity.email, now);
+    const shared = delegateNames.length ? ' KPI dikongsi bersama: ' + delegateNames.join(', ') + '.' : '';
     return {
       task: { status: 'COMPLETED', progress: 100, completedAt: now, completedBy: state.context.identity.email, recordState: 'PUBLISHED' },
       assignment: { status: 'COMPLETED', progress: 100, completedAt: now, assignmentState: 'COMPLETED' },
-      history: clean_(note) || 'Tugasan diselesaikan.',
+      history: clean_(note) || ('Tugasan diselesaikan.' + shared),
       action: 'COMPLETED',
-      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_COMPLETED', title: 'Tugasan selesai', message: state.context.person.displayName + ' telah menyelesaikan ' + state.task.taskCode + '.' }]
+      notifications: [{ userId: state.task.issuerUserId, eventType: 'TASK_COMPLETED', title: 'Tugasan selesai', message: state.context.person.displayName + ' telah menyelesaikan ' + state.task.taskCode + (delegateNames.length ? ' bersama ' + delegateNames.join(', ') : '') + '.' }]
     };
   });
 }
@@ -1816,6 +2010,8 @@ function reopenOperationalTask(taskId, reason, expectedVersion) {
     if (state.context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh membuka semula tugasan.');
     if (clean_(state.task.status) !== 'COMPLETED') throw new Error('Hanya tugasan selesai boleh dibuka semula.');
     const text = required_(reason, 'reason');
+    const now = now_();
+    resetTaskDelegates_(state.context.ss, taskId, now);
     return {
       task: { status: 'ONGOING', progress: 99, completedAt: '', completedBy: '', reopenReason: text },
       assignment: { status: 'ONGOING', progress: 99, completedAt: '', assignmentState: 'REOPENED' },
@@ -1831,6 +2027,7 @@ function cancelOperationalTask(taskId, reason, expectedVersion) {
       throw new Error('Hanya pemberi arahan atau PPS Admin boleh membatalkan tugasan.');
     }
     const text = required_(reason, 'reason');
+    cancelTaskDelegates_(state.context.ss, taskId, now_());
     return {
       task: { recordState: 'CANCELLED', cancelReason: text },
       assignment: { assignmentState: 'CANCELLED' },
@@ -1849,7 +2046,7 @@ function addOperationalTaskComment(taskId, message) {
   if (!task) throw new Error('Tugasan tidak dijumpai.');
   const view = taskView_(task, { email: context.identity.email }, {});
   const isManager = context.role === 'PPS_ADMIN' || (context.role === 'DEPARTMENT_LEAD' && clean_(task.ownerDepartmentId) === clean_(context.department));
-  if (!view.isIssuer && !view.isRecipient && !isManager) throw new Error('Anda bukan peserta tugasan ini.');
+  if (!view.isIssuer && !view.isRecipient && !view.isDelegate && !isManager) throw new Error('Anda bukan peserta tugasan ini.');
   const body = required_(message, 'message');
   if (body.length > 4000) throw new Error('Komen terlalu panjang (maksimum 4000 aksara).');
   const appointment = orgFind_(readOrgTable_(ss, 'Appointments').filter(isActiveRow_), 'userId', context.identity.email);
@@ -1865,6 +2062,9 @@ function addOperationalTaskComment(taskId, message) {
   const recipients = [];
   if (view.issuerUserId && view.issuerUserId !== context.identity.email) recipients.push(view.issuerUserId);
   if (view.assignment && view.assignment.recipientUserId && view.assignment.recipientUserId !== context.identity.email) recipients.push(view.assignment.recipientUserId);
+  (view.delegates || []).forEach(function(delegate) {
+    if (delegate.userId && delegate.userId !== context.identity.email && recipients.indexOf(delegate.userId) === -1) recipients.push(delegate.userId);
+  });
   recipients.forEach(function(userId) {
     notifyUser_(ss, userId, taskId, 'TASK_COMMENT', 'Komen baharu', context.person.displayName + ' mengulas pada ' + task.taskCode + ': ' + body.slice(0, 120));
   });
@@ -2277,7 +2477,7 @@ const ATTACHMENT_MAX_BYTES_ = 6 * 1024 * 1024;
 
 function assertTaskParticipant_(view, context) {
   const isManager = context.role === 'PPS_ADMIN';
-  if (!view.isIssuer && !view.isRecipient && !isManager) {
+  if (!view.isIssuer && !view.isRecipient && !view.isDelegate && !isManager) {
     throw new Error('Anda bukan peserta tugasan ini.');
   }
 }
@@ -2679,7 +2879,7 @@ function purgeCancelledTask(taskId) {
     if (!task) throw new Error('Tugasan tidak dijumpai.');
     if (clean_(task.recordState) !== 'CANCELLED') throw new Error('Hanya tugasan yang dibatalkan boleh dipadam sepenuhnya.');
 
-    ['OpTaskAssignments', 'OpTaskComments', 'OpTaskProgress', 'OpNotifications'].forEach(function(name) {
+    ['OpTaskAssignments', 'OpTaskDelegates', 'OpTaskComments', 'OpTaskProgress', 'OpNotifications'].forEach(function(name) {
       const sheet = ss.getSheetByName(name);
       if (!sheet) return;
       const rows = readTable_(sheet).map(function(record, index) { return { record: record, row: index + 2 }; })

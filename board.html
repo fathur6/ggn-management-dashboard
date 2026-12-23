@@ -439,8 +439,9 @@
         const [newItemPercent, setNewItemPercent] = useState("10");
         const [checklistBusy, setChecklistBusy] = useState(false);
         const [delegateOpen, setDelegateOpen] = useState(false);
-        const [delegateTo, setDelegateTo] = useState("");
+        const [delegateTo, setDelegateTo] = useState([]);
         const [delegateNote, setDelegateNote] = useState("");
+        const [delegateChecklistId, setDelegateChecklistId] = useState("");
         const [delegateBusy, setDelegateBusy] = useState(false);
         const [dueOpen, setDueOpen] = useState(false);
         const [dueDateValue, setDueDateValue] = useState(task.dueDate || "");
@@ -488,13 +489,16 @@
           finally { setBusy(false); }
         };
 
-        const canUpdate = task.isRecipient || role === "PPS_ADMIN";
+        const canUpdate = task.isRecipient || task.isDelegate || role === "PPS_ADMIN";
         const checklist = detail.checklist || [];
         const links = detail.links || [];
         const checklistPercentTotal = checklist.reduce(function (sum, item) { return sum + Number(item.percent || 0); }, 0);
         const delegation = detail.delegation || {};
         const delegateOptions = delegation.options || [];
         const delegateScope = delegation.scope || "SUBORDINATES";
+        const taskDelegates = task.delegates || [];
+        const delegateEmails = taskDelegates.map(function (item) { return String(item.userId || item.email || "").toLowerCase(); });
+        const availableDelegateOptions = delegateOptions.filter(function (option) { return delegateEmails.indexOf(String(option.email || "").toLowerCase()) === -1; });
         const canDelegate = !!(delegation.canDelegate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED");
         const canEditHeader = !!(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED";
 
@@ -599,21 +603,60 @@
             </div>
 
 
+            {taskDelegates.length > 0 && (
+              <section className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold">Rakan delegasi ({taskDelegates.length})</h3>
+                  <span className="text-[10px] text-slate-400">KPI penyelesaian dikongsi bersama</span>
+                </div>
+                <ul className="mt-2 space-y-1.5">
+                  {taskDelegates.map(function (delegate) {
+                    const linkedItem = delegate.checklistItemId ? checklist.filter(function (c) { return c.itemId === delegate.checklistItemId; })[0] : null;
+                    const checklistLabel = linkedItem ? (linkedItem.done ? "✓ " : "☐ ") + linkedItem.text + (linkedItem.percent ? " (" + linkedItem.percent + "%)" : "") : delegate.checklistText;
+                    return (
+                      <li key={delegate.delegationId} className="rounded-lg border border-slate-200 bg-white p-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-800">{delegate.name}</p>
+                            <p className="text-[10px] text-slate-500">{delegate.position}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {delegate.completedAt && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">Selesai bersama</span>}
+                            {(task.isRecipient || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
+                              <button type="button" disabled={delegateBusy} onClick={async function () {
+                                setDelegateBusy(true); setError("");
+                                try { await callServer("removeTaskDelegate", { taskId: task.taskId, delegationId: delegate.delegationId }); await onRefresh(); }
+                                catch (err) { setError(friendlyError(err.message)); }
+                                finally { setDelegateBusy(false); }
+                              }} className="text-[10px] font-bold text-rose-600">Buang</button>
+                            )}
+                          </div>
+                        </div>
+                        {delegate.note && <p className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-600"><strong>Nota:</strong> {delegate.note}</p>}
+                        {checklistLabel && <p className="mt-1 text-[10px] text-slate-600"><strong>Checklist:</strong> {checklistLabel}</p>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
             {delegateOpen && (
               <form
                 className="mt-3 space-y-3 rounded-xl border border-cobalt/30 bg-blue-50/60 p-3"
                 onSubmit={async function (event) {
                   event.preventDefault();
-                  if (!delegateTo) return;
+                  if (!delegateTo.length) return;
                   setDelegateBusy(true); setError("");
                   try {
                     await callServer("delegateOperationalTask", {
                       taskId: task.taskId,
                       expectedVersion: Number(task.version),
-                      toAppointmentId: delegateTo,
-                      note: delegateNote,
+                      delegates: delegateTo.map(function (appointmentId) {
+                        return { appointmentId: appointmentId, note: delegateNote, checklistItemId: delegateChecklistId };
+                      }),
                     });
-                    setDelegateTo(""); setDelegateNote(""); setDelegateOpen(false);
+                    setDelegateTo([]); setDelegateNote(""); setDelegateChecklistId(""); setDelegateOpen(false);
                     await onRefresh();
                   } catch (err) { setError(friendlyError(err.message)); }
                   finally { setDelegateBusy(false); }
@@ -625,29 +668,51 @@
                 </div>
                 <p className="text-[11px] text-slate-600">
                   {delegateScope === "ALL"
-                    ? "Pilih mana-mana staf PPS untuk mengambil alih tugasan ini, tanpa mengira portfolio dan level. Pemberi arahan dan penerima terlibat akan dimaklumkan."
-                    : <>Pilih staf di bawah <strong>{task.assignment ? task.assignment.recipientName : "penerima"}</strong> untuk mengambil alih tugasan ini. Pemberi arahan dan penerima terlibat akan dimaklumkan.</>}
+                    ? "Pilih seorang atau beberapa rakan untuk membantu tugasan ini tanpa menukar penerima utama. Boleh lampirkan nota arahan dan/atau petik item checklist. KPI penyelesaian dikongsi bersama."
+                    : "Pilih seorang atau beberapa staf di bawah " + (task.assignment ? task.assignment.recipientName : "penerima") + " untuk membantu tugasan ini. Boleh lampirkan nota arahan dan/atau petik item checklist. KPI penyelesaian dikongsi bersama."}
                 </p>
-                {delegateOptions.length ? (
+                {availableDelegateOptions.length ? (
                   <>
-                    <Field label={delegateScope === "ALL" ? "Pilih staf" : "Staf di bawah"} required>
-                      <select value={delegateTo} onChange={function (e) { setDelegateTo(e.target.value); }} className="field" required>
-                        <option value="">— pilih staf —</option>
-                        {delegateOptions.map(function (option) {
-                          return <option key={option.appointmentId} value={option.appointmentId}>{option.name}{option.position ? " — " + option.position : ""}{option.department ? " (" + option.department + ")" : ""}</option>;
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Pilih rakan ({delegateTo.length} dipilih) <span className="text-rose">*</span></p>
+                      <div className="mt-1 max-h-44 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                        {availableDelegateOptions.map(function (option) {
+                          const checked = delegateTo.indexOf(option.appointmentId) !== -1;
+                          return (
+                            <label key={option.appointmentId} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={function () {
+                                  setDelegateTo(function (current) {
+                                    return checked ? current.filter(function (id) { return id !== option.appointmentId; }) : current.concat([option.appointmentId]);
+                                  });
+                                }}
+                              />
+                              <span>{option.name}{option.position ? " — " + option.position : ""}{option.department ? " (" + option.department + ")" : ""}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <Field label="Nota arahan (pilihan)">
+                      <input value={delegateNote} onChange={function (e) { setDelegateNote(e.target.value); }} placeholder="Contoh: Sila uruskan surat ini" className="field" />
+                    </Field>
+                    <Field label="Petik daripada checklist (pilihan)">
+                      <select value={delegateChecklistId} onChange={function (e) { setDelegateChecklistId(e.target.value); }} className="field">
+                        <option value="">— tiada —</option>
+                        {checklist.map(function (item) {
+                          return <option key={item.itemId} value={item.itemId}>{(item.done ? "✓ " : "☐ ") + item.text + (item.percent ? " (" + item.percent + "%)" : "")}</option>;
                         })}
                       </select>
                     </Field>
-                    <Field label="Nota delegasi (pilihan)">
-                      <input value={delegateNote} onChange={function (e) { setDelegateNote(e.target.value); }} placeholder="Contoh: Sila uruskan tugasan ini" className="field" />
-                    </Field>
                     <div className="flex justify-end gap-2">
                       <button type="button" onClick={function () { setDelegateOpen(false); }} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600">Batal</button>
-                      <button disabled={delegateBusy || !delegateTo} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{delegateBusy ? "Mendelegasikan..." : "Delegasikan tugas"}</button>
+                      <button disabled={delegateBusy || !delegateTo.length} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{delegateBusy ? "Mendelegasikan..." : "Delegasikan" + (delegateTo.length ? " (" + delegateTo.length + ")" : "")}</button>
                     </div>
                   </>
                 ) : (
-                  <p className="rounded-lg bg-white p-2 text-[11px] text-slate-500">{delegateScope === "ALL" ? "Tiada staf aktif untuk dipilih." : "Tiada staf di bawah " + (task.assignment ? task.assignment.recipientName : "penerima") + " dalam carta organisasi."}</p>
+                  <p className="rounded-lg bg-white p-2 text-[11px] text-slate-500">{delegateScope === "ALL" ? "Tiada staf aktif lain untuk dipilih." : "Tiada staf di bawah " + (task.assignment ? task.assignment.recipientName : "penerima") + " dalam carta organisasi."}</p>
                 )}
               </form>
             )}
@@ -792,7 +857,7 @@
                   {(task.isRecipient || role === "PPS_ADMIN") && (!task.assignment || !task.assignment.acknowledgedAt) ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
                   ) : null}
-                  {(task.isRecipient || role === "PPS_ADMIN") ? (
+                  {(task.isRecipient || task.isDelegate || role === "PPS_ADMIN") ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
                   ) : null}
                   {task.isIssuer || role === "PPS_ADMIN" ? (
