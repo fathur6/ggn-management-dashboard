@@ -423,32 +423,37 @@ quick links to the main app and the PPS portal.
 - The checklist now has three columns: checkbox · item · **who completed it**
   (`doneByName`, resolved from People on the server).
 
-## Task delegation to a subordinate (v52)
+## Task delegation (v53)
 
 - Task drawer (main app and board) shows a **Delegasi** button beside
   **Sunting arahan** when the viewer is the current recipient or PPS Admin
   (task not completed/cancelled).
-- Clicking **Delegasi** opens an inline form: a **Staf di bawah** select
-  listing active officers in the org chart below the current recipient
-  (recursively across all the recipient's appointments, deduped by person,
-  with name — position (department)), an optional note, and
-  **Delegasikan tugas**.
-- Backend `taskDelegateOptions_(ss, recipientEmail)` resolves descendants
-  from `OrgNodes` + `Appointments`; `getOperationalTaskDetail` returns
-  `delegation: { canDelegate, options }`.
+- Clicking **Delegasi** opens an inline form: a select of active staff, an
+  optional note, and **Delegasikan tugas**.
+- **Scope (v53, 2026-12-23):** recipients holding **Dekan, Timbalan Dekan,
+  Penyelaras, Penolong Pendaftar or Penolong Pegawai Tadbir** positions
+  (matched by position code prefixes `DEAN|DD_|COORD_|AR_|PPT_` or title
+  wording; includes HES Hamizan) can delegate to **any active staff member
+  regardless of portfolio or level** (`scope: 'ALL'`, form copy "Pilih
+  mana-mana staf PPS … tanpa mengira portfolio dan level"). Other roles
+  (e.g. Pembantu Tadbir P/O) keep subordinate-only delegation from the org
+  chart (`scope: 'SUBORDINATES'`, recursively across their appointments).
+- Backend `taskDelegateInfo_(ss, recipientEmail)` returns `{ scope, options }`
+  sorted by department; `getOperationalTaskDetail` returns
+  `delegation: { canDelegate, scope, options }`.
 - `delegateOperationalTask({ taskId, expectedVersion, toAppointmentId, note })`
   validates: version, not cancelled/completed, caller is current recipient or
-  PPS Admin, and target is a genuine subordinate of the current recipient.
-  It updates the accountable assignment row (new recipient/appointment/
-  department/name/position snapshots, state ASSIGNED, acknowledgement reset,
-  progress preserved), updates task owner department, appends an
-  OpTaskProgress history entry, notifies the new recipient, issuer and old
-  recipient (when an admin delegates on their behalf), and writes a
-  `DELEGATED` audit entry.
-- Example live options for task T-261223-006 (recipient Arif Fahimi bin Chik
-  Ros, AR HES + AR Pentadbiran): Zailawati binti Mohamad (Pentadbiran),
-  Muhammad Hamizan bin Mawaridi (HES), Nazatul Faraharisa Muhamad Nazer
-  (HES).
+  PPS Admin, and target is in the allowed scope. It updates the accountable
+  assignment row (new recipient/appointment/department/name/position
+  snapshots, state ASSIGNED, acknowledgement reset, progress preserved),
+  updates task owner department, appends an OpTaskProgress history entry,
+  notifies the new recipient, issuer and old recipient (when an admin
+  delegates on their behalf), and writes a `DELEGATED` audit entry.
+- Live check for T-261223-006 (recipient Arif Fahimi bin Chik Ros, AR):
+  dropdown offered 16 active staff including the Dean, both Deputy Deans,
+  Penyelaras, ARs, PPTs and Hamizan, across Pentadbiran/Akademik/HES;
+  Arif excluded. Unit check confirmed PPT Hamizan gets `ALL` scope and a
+  Pembantu Tadbir P/O stays `SUBORDINATES`.
 
 ## Department header bar (v30)
 
