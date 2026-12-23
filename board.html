@@ -135,6 +135,12 @@
         return date.toLocaleDateString("ms-MY", { day: "2-digit", month: "short", year: "numeric" });
       }
 
+      function formatDueDate(task) {
+        if (!task || !task.dueDate) return "—";
+        const label = monthLabel(parseDate(task.dueDate)) || task.dueDate;
+        return task.dueTime ? label + " " + task.dueTime : label;
+      }
+
       function isoValue(date) {
         if (!date) return "";
         const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -305,7 +311,7 @@
                           <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (STATUS_STYLE[task.status] || "bg-slate-100 text-slate-600")}>{STATUS_LABEL[task.status] || task.status}</span>
                         </span>
                         <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
-                          <span>{task.dueDate || "tiada tarikh"}</span>
+                          <span>{task.dueDate ? formatDueDate(task) : "tiada tarikh"}</span>
                           <span className={"rounded-full px-1.5 py-0.5 text-[9px] font-bold " + (HEALTH_STYLE[task.deadlineHealth] || "bg-slate-100 text-slate-600")}>{HEALTH_LABEL[task.deadlineHealth] || task.deadlineHealth}</span>
                         </span>
                       
@@ -328,7 +334,7 @@
                     {done.slice(0, 8).map(function (task) {
                       return (
                         <li key={task.taskId} className="rounded-lg bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
-                          <span className="font-bold">{task.title}</span> · {task.dueDate || "—"}
+                          <span className="font-bold">{task.title}</span> · {formatDueDate(task)}
                         </li>
                       );
                     })}
@@ -436,6 +442,10 @@
         const [delegateTo, setDelegateTo] = useState("");
         const [delegateNote, setDelegateNote] = useState("");
         const [delegateBusy, setDelegateBusy] = useState(false);
+        const [dueOpen, setDueOpen] = useState(false);
+        const [dueDateValue, setDueDateValue] = useState(task.dueDate || "");
+        const [dueTimeValue, setDueTimeValue] = useState(task.dueTime || "");
+        const [dueBusy, setDueBusy] = useState(false);
 
         const loadAttachments = async function () {
           try {
@@ -445,6 +455,7 @@
         };
         useEffect(function () { loadAttachments(); }, [task.taskId]);
         useEffect(function () { setProgress(task.progress); }, [task.taskId, task.progress]);
+        useEffect(function () { setDueDateValue(task.dueDate || ""); setDueTimeValue(task.dueTime || ""); }, [task.taskId, task.dueDate, task.dueTime]);
 
         const uploadFile = function (event) {
           const file = event.target.files && event.target.files[0];
@@ -643,11 +654,53 @@
 
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <Detail label="Tarikh arahan" value={monthLabel(parseDate(task.issuedAt))} />
-              <Detail label="Tarikh akhir" value={(task.dueDate || "—") + (task.dueTime ? " " + task.dueTime : "")} />
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tarikh akhir</dt>
+                <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
+                  <span>{formatDueDate(task)}</span>
+                  {(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && !editing && (
+                    <button
+                      type="button"
+                      onClick={function () { setDueOpen(!dueOpen); setError(""); }}
+                      className={"rounded border px-1.5 py-0.5 text-[9px] font-bold " + (dueOpen ? "border-cobalt bg-cobalt text-white" : "border-slate-300 text-slate-600")}
+                    >
+                      Ubah
+                    </button>
+                  )}
+                </dd>
+              </div>
               <Detail label="Kemajuan" value={task.progress + "%"} />
               <Detail label="Akaun diakui" value={task.assignment && task.assignment.acknowledgedAt ? "Ya" : "Belum"} />
               <Detail label="Projek taktikal" value={(projects || []).filter(function (p) { return p.id === task.relatedProjectId; }).map(function (p) { return p.title; })[0] || task.relatedProjectId || "—"} />
             </dl>
+
+            {dueOpen && (task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && !editing && (
+              <form
+                className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-cobalt/30 bg-blue-50/60 p-3"
+                onSubmit={async function (event) {
+                  event.preventDefault();
+                  if (!dueDateValue) { setError("Tarikh akhir diperlukan."); return; }
+                  setDueBusy(true); setError("");
+                  try {
+                    await callServer("updateOperationalTask", {
+                      taskId: task.taskId, version: Number(task.version),
+                      dueDate: dueDateValue, dueTime: dueTimeValue,
+                    });
+                    setDueOpen(false);
+                    await onRefresh();
+                  } catch (err) { setError(friendlyError(err.message)); }
+                  finally { setDueBusy(false); }
+                }}
+              >
+                <Field label="Tarikh akhir baharu" required><input type="date" value={dueDateValue} onChange={function (e) { setDueDateValue(e.target.value); }} className="field" required /></Field>
+                <Field label="Masa (pilihan)"><input type="time" value={dueTimeValue} onChange={function (e) { setDueTimeValue(e.target.value); }} className="field" /></Field>
+                <div className="flex gap-2">
+                  <button type="button" onClick={function () { setDueOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
+                  <button disabled={dueBusy || !dueDateValue} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{dueBusy ? "Menyimpan..." : "Simpan tarikh akhir"}</button>
+                </div>
+                <p className="w-full text-[10px] text-slate-500">Penerima akan dimaklumkan dan perubahan direkod dalam sejarah aktiviti.</p>
+              </form>
+            )}
 
             {task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && (
               <section className="mt-4 rounded-xl border border-slate-200 p-3">
