@@ -7,7 +7,7 @@ This archive contains the Netlify frontend and its server-side Google sign-in/AP
 3. Verify the build is successful and the site's Functions screen lists task-board. Netlify Drop behavior can vary; if it does not build/deploy the Function, connect this same branch with Netlify's Import from Git workflow, or install dependencies and deploy with Netlify CLI from the extracted project folder:
    - npm install
    - npx netlify-cli deploy --build
-4. Configure the site's runtime environment values and Google OAuth authorized origin. See netlify/README.md for the staging plan. The advanced task drawer requires the updated Apps Script backend from feature/netlify-task-actions-v2 (Code.gs and NetlifyApi.gs). Deploy that backend first using your existing GAS API deployment; retain its NETLIFY_BRIDGE_SECRET and current deployment URL. No live Apps Script or Google Sheet changes are included here.
+4. Configure the site's runtime environment values and Google OAuth authorized origin. See netlify/README.md for the staging plan. The advanced task drawer requires the updated Apps Script backend from feature/netlify-task-actions-v2 (NetlifyApi.gs plus the local identity hook described in docs/netlify-task-actions-v2.md). Deploy that backend first using your existing GAS API deployment; retain its NETLIFY_BRIDGE_SECRET and current deployment URL. No live Apps Script or Google Sheet changes are included here.
 5. Test authentication and task read/write in staging before any production deployment.
 
 The app deliberately fails closed if the backend and authentication configuration are missing. A successful static upload does not prove it can access the task database.
