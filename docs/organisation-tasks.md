@@ -548,10 +548,13 @@ excluded from the normal centring flow and drawn at `parent.x + colShift` and
 `parent.depth + rowOffset` with an elbow connector from the parent bottom to
 the node centre. Applied to:
 
-- Roshazilah binti Ruslee (Akademik): side branch of AR Akademik, `rowOffset 2`
-  (same row as the PTPO cards), `colShift 520` — straight line from Nur Fatin.
 - Siti Hazana Azura (Pentadbiran): side branch of the Dekan, `rowOffset 0.5`
   (mid-way between Dekan and AR), `colShift 420` — T-branch on the Dekan → AR line.
+- ~~Roshazilah binti Ruslee: side branch of AR Akademik~~ — changed 2026-12-23:
+  Roshazilah and Intan Nadhirah are now **children of Nur Afiqah binti
+  Norozi** (Penolong Pegawai Tadbir, Akademik) at bottom-row depth 2,
+  side-by-side; the side-branch layout row was cleared and the line from
+  Fatin Hannani removed. Wan Nor Akmal remains under Norshuhada.
 
 ## Support staff added (2026-12-18)
 
@@ -575,6 +578,9 @@ Added four administrative positions under the Assistant Registrar (Academic):
 `PPT_AKD_1` Norshuhada, `PPT_AKD_2` Nur Afiqah, each supervising one
 `PTPO_AKD_*` (Wan Nor Akmal, Intan Nadhirah). Their `People.department` moved to
 Akademik. The chart now has 14 nodes and 9 officers in Akademik.
+**Updated 2026-12-23:** Intan Nadhirah and Roshazilah binti Ruslee are both
+direct children of Nur Afiqah (normal tree children, displayOrder 1 and 2);
+Roshazilah's old side-branch layout from Fatin Hannani was cleared.
 
 ## Atiq added to Pentadbiran & HES (2026-12-23)
 
