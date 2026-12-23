@@ -2030,7 +2030,7 @@ function getTaskLinks(taskId) {
  * Task progress checklist (both issuer and recipient may edit)
  * ------------------------------------------------------------------ */
 
-const CHECKLIST_HEADERS_ = ['itemId', 'taskId', 'text', 'done', 'doneBy', 'doneAt', 'createdBy', 'createdAt', 'updatedAt', 'displayOrder'];
+const CHECKLIST_HEADERS_ = ['itemId', 'taskId', 'text', 'done', 'doneBy', 'doneAt', 'createdBy', 'createdAt', 'updatedAt', 'displayOrder', 'percent'];
 
 function ensureChecklistSheet_(ss) {
   let sheet = ss.getSheetByName('OpTaskChecklists');
@@ -2040,8 +2040,16 @@ function ensureChecklistSheet_(ss) {
     sheet.setFrozenRows(1);
     return sheet;
   }
-  const first = sheet.getRange(1, 1, 1, CHECKLIST_HEADERS_.length).getValues()[0];
-  if (CHECKLIST_HEADERS_.some(function(h, i) { return first[i] !== h; })) throw new Error('Sheet "OpTaskChecklists" mempunyai header tidak dijangka.');
+  const legacyHeaders = CHECKLIST_HEADERS_.slice(0, CHECKLIST_HEADERS_.length - 1);
+  const first = sheet.getRange(1, 1, 1, legacyHeaders.length).getValues()[0].map(function(value) { return clean_(value); });
+  if (legacyHeaders.some(function(header, index) { return first[index] !== header; })) {
+    throw new Error('Sheet "OpTaskChecklists" mempunyai header tidak dijangka.');
+  }
+  if (sheet.getLastColumn() < CHECKLIST_HEADERS_.length) {
+    sheet.getRange(1, CHECKLIST_HEADERS_.length).setValue('percent');
+  } else if (clean_(sheet.getRange(1, CHECKLIST_HEADERS_.length).getValue()) !== 'percent') {
+    throw new Error('Sheet "OpTaskChecklists" mempunyai header tidak dijangka.');
+  }
   return sheet;
 }
 
@@ -2067,6 +2075,20 @@ function peopleNameMap_(ss) {
   return map;
 }
 
+function checklistPercentValue_(value) {
+  if (value === undefined || value === null || clean_(value) === '') return 0;
+  const number = Number(value);
+  if (!isFinite(number) || number <= 0) return 0;
+  return Math.min(100, Math.round(number));
+}
+
+function checklistPercentInput_(value) {
+  if (value === undefined || value === null || clean_(value) === '') return 0;
+  const number = Number(value);
+  if (isNaN(number) || number < 0 || number > 100) throw new Error('Peratus item mesti antara 0 dan 100.');
+  return Math.round(number);
+}
+
 function checklistView_(entry, names) {
   const doneBy = clean_(entry.record.doneBy).toLowerCase();
   return {
@@ -2074,8 +2096,66 @@ function checklistView_(entry, names) {
     done: String(entry.record.done).toLowerCase() === 'true' || entry.record.done === true,
     doneBy: doneBy, doneByName: doneBy ? ((names && names[doneBy]) || doneBy) : '',
     doneAt: entry.record.doneAt || '',
-    createdBy: entry.record.createdBy || '', createdAt: entry.record.createdAt || ''
+    createdBy: entry.record.createdBy || '', createdAt: entry.record.createdAt || '',
+    percent: checklistPercentValue_(entry.record.percent)
   };
+}
+
+function checklistAutoProgress_(entries) {
+  const weighted = entries.some(function(entry) { return checklistPercentValue_(entry.record.percent) > 0; });
+  if (!weighted) return null;
+  let total = 0;
+  entries.forEach(function(entry) {
+    const done = String(entry.record.done).toLowerCase() === 'true' || entry.record.done === true;
+    if (done) total += checklistPercentValue_(entry.record.percent);
+  });
+  return Math.min(100, Math.round(total));
+}
+
+/** Keeps OpTasks / OpTaskAssignments progress in sync with weighted checklist items. */
+function syncChecklistProgress_(ss, taskId, context) {
+  const entries = checklistRows_(ss, taskId);
+  const progress = checklistAutoProgress_(entries);
+  if (progress === null) return null;
+  const taskSheet = ss.getSheetByName('OpTasks');
+  const located = findById_(taskSheet, 'taskId', taskId);
+  const task = located.record;
+  if (clean_(task.recordState) === 'CANCELLED' || clean_(task.status) === 'COMPLETED') return null;
+  const previous = Number(task.progress || 0);
+  if (previous === progress) return { progress: progress, changed: false };
+  const status = progress > 0 ? 'ONGOING' : (clean_(task.status) === 'ONGOING' ? 'ONGOING' : 'PLANNING');
+  const now = now_();
+  const updatedTask = Object.assign({}, task, {
+    progress: progress, status: status, updatedAt: now,
+    updatedBy: context.identity.email, version: Number(task.version || 1) + 1
+  });
+  orgReplace_(ss, 'OpTasks', located.row, updatedTask);
+  let assignmentId = '';
+  const assignmentSheet = ss.getSheetByName('OpTaskAssignments');
+  if (assignmentSheet) {
+    const rows = readTable_(assignmentSheet).map(function(record, index) { return { record: record, row: index + 2 }; });
+    const assignment = rows.filter(function(entry) {
+      return clean_(entry.record.taskId) === clean_(taskId) && clean_(entry.record.assignmentRole || 'ACCOUNTABLE') === 'ACCOUNTABLE';
+    })[0];
+    if (assignment) {
+      assignmentId = clean_(assignment.record.assignmentId);
+      const updatedAssignment = Object.assign({}, assignment.record, {
+        progress: progress, status: status, updatedAt: now, version: Number(assignment.record.version || 1) + 1
+      });
+      orgReplace_(ss, 'OpTaskAssignments', assignment.row, updatedAssignment);
+    }
+  }
+  orgAppend_(ss, 'OpTaskProgress', {
+    historyId: newId_('HISTORY'), taskId: taskId, assignmentId: assignmentId,
+    previousStatus: task.status, newStatus: status,
+    previousProgress: previous, newProgress: progress,
+    updateNote: 'Kemajuan dikemas kini automatik daripada senarai semak: ' + progress + '%.',
+    updatedBy: context.identity.email, updatedAt: now
+  });
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_PROGRESS', task.version, updatedTask.version, context.identity, {
+    previousProgress: previous, progress: progress
+  });
+  return { progress: progress, status: status, changed: true };
 }
 
 function assertChecklistEditor_(task, context) {
@@ -2114,14 +2194,16 @@ function addChecklistItem(payload) {
   assertChecklistEditor_(task, context);
   const text = required_(payload.text, 'text');
   if (text.length > 300) throw new Error('Item terlalu panjang (maksimum 300 aksara).');
+  const percent = checklistPercentInput_(payload.percent);
   const sheet = ensureChecklistSheet_(ss);
   const existing = checklistRows_(ss, taskId);
   const record = {
     itemId: newId_('CHK'), taskId: taskId, text: text, done: false, doneBy: '', doneAt: '',
-    createdBy: context.identity.email, createdAt: now_(), updatedAt: now_(), displayOrder: existing.length + 1
+    createdBy: context.identity.email, createdAt: now_(), updatedAt: now_(), displayOrder: existing.length + 1,
+    percent: percent
   };
   sheet.appendRow(CHECKLIST_HEADERS_.map(function(h) { return record[h] === undefined ? '' : record[h]; }));
-  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_ADDED', '', '', context.identity, { itemId: record.itemId, text: text });
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_ADDED', '', '', context.identity, { itemId: record.itemId, text: text, percent: percent });
   return response_({ item: checklistView_({ record: record }, peopleNameMap_(ss)) });
 }
 
@@ -2134,6 +2216,7 @@ function setChecklistItem(payload) {
   const task = orgFind_(loadOperationalTasks_(ss), 'taskId', taskId);
   if (!task) throw new Error('Tugasan tidak dijumpai.');
   assertChecklistEditor_(task, context);
+  ensureChecklistSheet_(ss);
   const itemId = required_(payload.itemId, 'itemId');
   const entries = checklistRows_(ss, taskId);
   const target = entries.filter(function(e) { return clean_(e.record.itemId) === clean_(itemId); })[0];
@@ -2146,10 +2229,17 @@ function setChecklistItem(payload) {
     updated.doneBy = done ? context.identity.email : '';
     updated.doneAt = done ? now_() : '';
   }
+  if (payload.percent !== undefined) updated.percent = checklistPercentInput_(payload.percent);
   updated.updatedAt = now_();
   checklistReplace_(ss, target.row, updated);
-  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_UPDATED', '', '', context.identity, { itemId: itemId, done: updated.done });
-  return response_({ item: checklistView_({ record: updated }, peopleNameMap_(ss)) });
+  writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_UPDATED', '', '', context.identity, {
+    itemId: itemId, done: updated.done, percent: checklistPercentValue_(updated.percent)
+  });
+  let progressUpdate = null;
+  if (payload.done !== undefined || payload.percent !== undefined) {
+    progressUpdate = syncChecklistProgress_(ss, taskId, context);
+  }
+  return response_({ item: checklistView_({ record: updated }, peopleNameMap_(ss)), progress: progressUpdate ? progressUpdate.progress : null });
 }
 
 function deleteChecklistItem(payload) {
@@ -2166,9 +2256,11 @@ function deleteChecklistItem(payload) {
   const target = entries.filter(function(e) { return clean_(e.record.itemId) === clean_(itemId); })[0];
   if (!target) throw new Error('Item checklist tidak dijumpai.');
   assertChecklistDeleter_(task, target.record, context);
+  ensureChecklistSheet_(ss);
   ss.getSheetByName('OpTaskChecklists').deleteRow(target.row);
   writeAudit_(ss, 'OperationalTask', taskId, 'CHECKLIST_REMOVED', '', '', context.identity, { itemId: itemId });
-  return response_({ removed: true });
+  const progressUpdate = syncChecklistProgress_(ss, taskId, context);
+  return response_({ removed: true, progress: progressUpdate ? progressUpdate.progress : null });
 }
 
 /* ------------------------------------------------------------------ *

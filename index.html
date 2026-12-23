@@ -3329,6 +3329,7 @@
         const [editing, setEditing] = useState(null);
         const [savingEdit, setSavingEdit] = useState(false);
         const [newItem, setNewItem] = useState("");
+        const [newItemPercent, setNewItemPercent] = useState("10");
         const [checklistBusy, setChecklistBusy] = useState(false);
         const [delegateOpen, setDelegateOpen] = useState(false);
         const [delegateTo, setDelegateTo] = useState("");
@@ -3342,6 +3343,7 @@
           } catch (err) { /* Drive may not be authorised yet */ }
         };
         useEffect(function () { loadAttachments(); }, [task.taskId]);
+        useEffect(function () { setProgress(task.progress); }, [task.taskId, task.progress]);
 
         const uploadFile = function (event) {
           const file = event.target.files && event.target.files[0];
@@ -3377,6 +3379,7 @@
         const canUpdate = task.isRecipient || role === "PPS_ADMIN";
         const checklist = detail.checklist || [];
         const links = detail.links || [];
+        const checklistPercentTotal = checklist.reduce(function (sum, item) { return sum + Number(item.percent || 0); }, 0);
         const delegation = detail.delegation || {};
         const delegateOptions = delegation.options || [];
         const delegateScope = delegation.scope || "SUBORDINATES";
@@ -3549,18 +3552,20 @@
               <section className="mt-4 rounded-xl border border-slate-200 p-3">
                 <h3 className="text-sm font-bold">Kemas kini kemajuan</h3>
                 <div className="mt-2 flex items-center gap-3">
-                  <input type="range" min="0" max="99" value={progress} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
+                  <input type="range" min="0" max="99" value={Math.min(99, progress)} onChange={function (e) { setProgress(Number(e.target.value)); }} className="flex-1" aria-label="Kemajuan" />
                   <span className="w-10 text-right font-mono text-xs font-bold">{progress}%</span>
                 </div>
+                <p className="mt-1 text-[10px] text-slate-400">Kemajuan dikira automatik daripada jumlah % item yang ditanda (maksimum 100%).</p>
                 <div className="mt-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Senarai semak kemajuan ({checklist.filter(function (c) { return c.done; }).length}/{checklist.length})</p>
-                    <p className="text-[10px] text-slate-400">Semua pengguna boleh tambah &amp; tandakan</p>
+                    <p className="text-[10px] text-slate-400">Jumlah %: <span className={"font-bold " + (checklistPercentTotal === 100 ? "text-emerald-600" : "text-amber-600")}>{checklistPercentTotal}%</span> · Semua pengguna boleh tambah &amp; tandakan</p>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2 px-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
                     <span className="w-4">Siap</span>
+                    <span className="w-16 text-center">%</span>
                     <span className="min-w-0 flex-1">Item</span>
-                    <span className="w-40 text-right">Dilengkapkan oleh</span>
+                    <span className="w-36 text-right">Dilengkapkan oleh</span>
                     <span className="w-10" />
                   </div>
                   <ul className="mt-1 space-y-1">
@@ -3574,8 +3579,30 @@
                               catch (err) { setError(friendlyError(err.message)); }
                               finally { setChecklistBusy(false); }
                             }} />
+                          <span className="flex w-16 items-center justify-center gap-1">
+                            <input
+                              type="number" min="0" max="100" step="1"
+                              key={item.itemId + ":" + (item.percent || 0)}
+                              defaultValue={item.percent || 0}
+                              disabled={checklistBusy}
+                              aria-label={"Peratus untuk " + item.text}
+                              onBlur={async function (e) {
+                                const raw = String(e.target.value).trim();
+                                const value = raw === "" ? 0 : Number(raw);
+                                if (isNaN(value) || value < 0 || value > 100) { setError("Peratus item mesti antara 0 dan 100."); e.target.value = item.percent || 0; return; }
+                                if (Math.round(value) === Number(item.percent || 0)) return;
+                                setChecklistBusy(true);
+                                try { await callServer("setChecklistItem", { taskId: task.taskId, itemId: item.itemId, percent: Math.round(value) }); await onRefresh(); }
+                                catch (err) { setError(friendlyError(err.message)); }
+                                finally { setChecklistBusy(false); }
+                              }}
+                              onKeyDown={function (e) { if (e.key === "Enter") e.currentTarget.blur(); }}
+                              className="w-12 rounded border border-slate-200 bg-white px-1 py-0.5 text-center text-[11px] font-bold"
+                            />
+                            <span className="text-[10px] font-bold text-slate-400">%</span>
+                          </span>
                           <span className={"min-w-0 flex-1 text-[11px] " + (item.done ? "text-slate-400 line-through" : "text-slate-700")}>{item.text}</span>
-                          <span className="w-40 truncate text-right text-[10px] text-slate-500" title={item.doneByName || ""}>
+                          <span className="w-36 truncate text-right text-[10px] text-slate-500" title={item.doneByName || ""}>
                             {item.done ? (item.doneByName || item.doneBy || "—") : "—"}
                           </span>
                           <button type="button" disabled={checklistBusy} onClick={async function () {
@@ -3589,12 +3616,19 @@
                     })}
                     {!checklist.length && <li className="rounded-lg border border-dashed border-slate-200 p-2 text-center text-[11px] text-slate-400">Belum ada item checklist.</li>}
                   </ul>
-                  <div className="mt-1.5 flex gap-2">
-                    <input value={newItem} onChange={function (e) { setNewItem(e.target.value); }} placeholder="Tambah item checklist" className="field" />
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    <input value={newItem} onChange={function (e) { setNewItem(e.target.value); }} placeholder="Tambah item checklist" className="field min-w-[180px] flex-1" />
+                    <div className="flex items-center gap-1">
+                      <input type="number" min="0" max="100" step="1" value={newItemPercent} onChange={function (e) { setNewItemPercent(e.target.value); }} aria-label="Peratus item baharu" className="w-16 rounded-lg border border-slate-200 px-2 py-2 text-center text-xs font-bold" />
+                      <span className="text-xs font-bold text-slate-500">%</span>
+                    </div>
                     <button type="button" disabled={checklistBusy || !newItem.trim()} onClick={async function () {
                       setChecklistBusy(true);
-                      try { await callServer("addChecklistItem", { taskId: task.taskId, text: newItem.trim() }); setNewItem(""); await onRefresh(); }
-                      catch (err) { setError(friendlyError(err.message)); }
+                      try {
+                        const percent = newItemPercent === "" ? 0 : Number(newItemPercent);
+                        await callServer("addChecklistItem", { taskId: task.taskId, text: newItem.trim(), percent: percent });
+                        setNewItem(""); await onRefresh();
+                      } catch (err) { setError(friendlyError(err.message)); }
                       finally { setChecklistBusy(false); }
                     }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tambah</button>
                   </div>
