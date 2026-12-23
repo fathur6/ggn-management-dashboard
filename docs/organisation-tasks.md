@@ -504,7 +504,13 @@ header keeps the two quick links.
 
 The issuer (or PPS Admin) can edit an issued instruction from the task drawer:
 **Sunting arahan** opens an inline form for title, description, priority, due
-date/time and linked project. `updateOperationalTask` validates the input,
+date/time and linked project. For a quick change, the **Tarikh akhir** detail
+also has an **Ubah** button (issuer/PPS Admin, active tasks) opening an inline
+date + optional time form that calls `updateOperationalTask` with only
+`dueDate`/`dueTime`. Due dates are now displayed with the same format as
+**Tarikh arahan** (`formatDueDate`: `31 Dis 2026`, time appended when set)
+across the task drawer (main + board), tables, cards and lists (CSV export
+keeps ISO). `updateOperationalTask` validates the input,
 writes a progress-history entry listing what changed, notifies the recipient and
 records an audit event. Completed or cancelled tasks must be reopened first.
 
