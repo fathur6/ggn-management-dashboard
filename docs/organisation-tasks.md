@@ -475,10 +475,23 @@ The free-text progress note is replaced by a per-task checklist stored in
 `OpTaskChecklists` (sheet is created lazily, no migration required):
 
 - `addChecklistItem`, `setChecklistItem`, `deleteChecklistItem`, `getTaskChecklist`
-- Items are returned inside `getOperationalTaskDetail` (`checklist`).
+- Items are returned inside `getOperationalTaskDetail` (`checklist`) including
+  `percent` (0–100).
 - Both the issuer and the recipient (plus PPS Admin / department lead) can add,
   tick and delete items; every change is audited.
 - The board page uses the same drawer, so the checklist works there too.
+- **Percentage weights + auto progress (v54):** `OpTaskChecklists` has an
+  additive `percent` column (legacy 10-column sheets get the header appended
+  lazily; old rows read as 0%). Each item shows an editable `%` input in the
+  drawer and the add row has a `%` input (default 10). When any item has a
+  weight, ticking/unticking, editing a weight or deleting an item recalculates
+  task + assignment progress to `min(100, sum of checked item %)`, moves
+  status between PLANNING/ONGOING, appends a progress-history note
+  ("Kemajuan dikemas kini automatik daripada senarai semak: X%."), and audits
+  `CHECKLIST_PROGRESS`. Completed/cancelled tasks are left untouched. The
+  drawer shows `Jumlah %: N%` (green at 100, amber otherwise) and the progress
+  slider syncs from the refreshed task. Items with no weights (legacy) keep
+  manual progress unchanged.
 
 ## Board capability
 
