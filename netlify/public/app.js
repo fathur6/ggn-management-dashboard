@@ -306,11 +306,11 @@ function detailPanel(body,title,fields,buttonText,onSave){
   panel.append(form);body.insertBefore(panel,body.children[1]||null);panel.scrollIntoView({block:'nearest',behavior:'smooth'});return panel;
 }
 function openDelegation(body,d){
-  const t=d.task,options=d.delegation?.options||[];
-  if(!options.length){error('detail-error','Tiada pegawai bawahan yang layak menerima delegasi.');return;}
-  const select=detailSelect([{label:'Pilih pegawai bawahan',value:''},...options.map(x=>({value:x.appointmentId,label:[x.name,x.position,x.department].filter(Boolean).join(' · ')}))],'');select.required=true;
+  const t=d.task,options=d.delegation?.options||[],broad=d.delegation?.scope==='ALL';
+  if(!options.length){error('detail-error','Tiada pegawai yang layak menerima delegasi.');return;}
+  const select=detailSelect([{label:broad?'Pilih mana-mana staf PPS':'Pilih pegawai bawahan',value:''},...options.map(x=>({value:x.appointmentId,label:[x.name,x.position,x.department].filter(Boolean).join(' · ')}))],'');select.required=true;
   const note=detailInput('textarea','',500);note.placeholder='Nota delegasi (pilihan)';
-  detailPanel(body,'Delegasi tugasan',[el('p','small','Penerima baharu akan mengambil alih tugasan. Kemajuan dikekalkan dan penerima perlu mengakui arahan semula. Lampiran sedia ada mungkin memerlukan perkongsian semula.'),labeledField('Pegawai bawahan',select),labeledField('Nota',note)],'Delegasi',()=>{
+  detailPanel(body,'Delegasi tugasan',[el('p','small',(broad?'Pilih mana-mana staf PPS tanpa mengira portfolio atau peringkat jawatan. ':'Pilih pegawai bawahan yang layak. ')+'Penerima baharu akan mengambil alih tugasan. Kemajuan dikekalkan dan penerima perlu mengakui arahan semula. Lampiran sedia ada mungkin memerlukan perkongsian semula.'),labeledField(broad?'Pegawai PPS':'Pegawai bawahan',select),labeledField('Nota',note)],'Delegasi',()=>{
     const option=options.find(x=>x.appointmentId===select.value);if(!option)return;
     if(window.confirm('Delegasikan tugasan kepada '+option.name+'?'))mutate('delegate',{version:t.version,toAppointmentId:select.value,note:note.value});
   });
@@ -378,7 +378,7 @@ function renderDetail(){
   const titlebar=append(el('div','card-top'),el('span','code',t.taskCode||''),badge(t));
   const tags=append(el('div','detail-tags'),el('span','pill',labels[t.status]||t.status||'—'),el('span','pill',priority[t.priority]||t.priority||'—'));
   const actions=el('div','action-buttons detail-top-actions');
-  if(p.delegate){const b=btn('Delegasi','primary',()=>openDelegation(body,d));if(!d.delegation?.options?.length){b.disabled=true;b.title='Tiada pegawai bawahan yang layak';}actions.append(b);}
+  if(p.delegate){const b=btn('Delegasi','primary',()=>openDelegation(body,d));if(!d.delegation?.options?.length){b.disabled=true;b.title='Tiada pegawai yang layak menerima delegasi';}actions.append(b);}
   if(p.edit)actions.append(btn('Sunting arahan','secondary',()=>openEdit(body,d)));
   const people=append(el('div','detail-people'),append(el('div','detail-person'),el('small','','DIKELUARKAN OLEH'),el('strong','',t.issuerName||'—'),el('span','small',t.issuerPosition||'')),el('span','detail-arrow','→'),append(el('div','detail-person'),el('small','','DITUGASKAN KEPADA'),el('strong','',t.assignment?.recipientName||'—'),el('span','small',t.assignment?.recipientPosition||'')));
   append(summary,titlebar,tags,actions,t.description?el('p','detail-description',t.description):null,people,append(el('div','detail-grid'),fact('Tarikh arahan',fmtDate(t.issuedAt)),fact('Tarikh akhir',fmtDate(t.dueDate)+(t.dueTime?' · '+t.dueTime:'')),fact('Kemajuan',num(t.progress)+'%'),fact('Akaun diakui',t.assignment?.acknowledgedAt?'Diakui · '+fmtStamp(t.assignment.acknowledgedAt):'Belum'),fact('Projek taktikal',d.relatedProjectTitle||t.relatedProjectId)),bar(t));body.append(summary);
