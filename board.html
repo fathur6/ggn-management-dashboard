@@ -480,6 +480,7 @@
         const links = detail.links || [];
         const delegation = detail.delegation || {};
         const delegateOptions = delegation.options || [];
+        const delegateScope = delegation.scope || "SUBORDINATES";
         const canDelegate = !!(delegation.canDelegate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED");
         const canEditHeader = !!(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED";
 
@@ -608,10 +609,14 @@
                   <h3 className="text-sm font-bold">Delegasi tugasan</h3>
                   <button type="button" onClick={function () { setDelegateOpen(false); }} className="text-[10px] font-bold text-slate-500">Tutup</button>
                 </div>
-                <p className="text-[11px] text-slate-600">Pilih staf di bawah <strong>{task.assignment ? task.assignment.recipientName : "penerima"}</strong> untuk mengambil alih tugasan ini. Pemberi arahan dan penerima terlibat akan dimaklumkan.</p>
+                <p className="text-[11px] text-slate-600">
+                  {delegateScope === "ALL"
+                    ? "Pilih mana-mana staf PPS untuk mengambil alih tugasan ini, tanpa mengira portfolio dan level. Pemberi arahan dan penerima terlibat akan dimaklumkan."
+                    : <>Pilih staf di bawah <strong>{task.assignment ? task.assignment.recipientName : "penerima"}</strong> untuk mengambil alih tugasan ini. Pemberi arahan dan penerima terlibat akan dimaklumkan.</>}
+                </p>
                 {delegateOptions.length ? (
                   <>
-                    <Field label="Staf di bawah" required>
+                    <Field label={delegateScope === "ALL" ? "Pilih staf" : "Staf di bawah"} required>
                       <select value={delegateTo} onChange={function (e) { setDelegateTo(e.target.value); }} className="field" required>
                         <option value="">— pilih staf —</option>
                         {delegateOptions.map(function (option) {
@@ -628,7 +633,7 @@
                     </div>
                   </>
                 ) : (
-                  <p className="rounded-lg bg-white p-2 text-[11px] text-slate-500">Tiada staf di bawah {task.assignment ? task.assignment.recipientName : "penerima"} dalam carta organisasi.</p>
+                  <p className="rounded-lg bg-white p-2 text-[11px] text-slate-500">{delegateScope === "ALL" ? "Tiada staf aktif untuk dipilih." : "Tiada staf di bawah " + (task.assignment ? task.assignment.recipientName : "penerima") + " dalam carta organisasi."}</p>
                 )}
               </form>
             )}

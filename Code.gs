@@ -1308,13 +1308,68 @@ function getOperationalTasks(options) {
   return response_({ tasks: jsonSafe_(views) });
 }
 
-function taskDelegateOptions_(ss, recipientEmail) {
+function isBroadDelegationPosition_(position) {
+  const code = clean_(position && position.positionCode).toUpperCase();
+  const title = clean_(position && position.titleMY);
+  if (/^(DEAN|DD_|COORD_|AR_|PPT_)/.test(code)) return true;
+  return /^(Dekan|Timbalan Dekan|Penyelaras|Penolong Pendaftar|Penolong Pegawai Tadbir)/i.test(title);
+}
+
+function taskDelegateInfo_(ss, recipientEmail) {
   const targetEmail = clean_(recipientEmail).toLowerCase();
-  if (!targetEmail) return [];
+  if (!targetEmail) return { scope: 'SUBORDINATES', options: [] };
   const snapshot = buildOrgSnapshot_(ss);
   const nodes = snapshot.nodes;
   const positions = orgIndex_(snapshot.positions, 'positionId');
   const departments = orgIndex_(snapshot.departments, 'departmentId');
+  const departmentsOrder = function(departmentId) {
+    return Number((departments[clean_(departmentId)] || {}).displayOrder || 99);
+  };
+  const recipientAppointments = snapshot.appointments.filter(function(appointment) {
+    return clean_(appointment.email).toLowerCase() === targetEmail;
+  });
+  const broad = recipientAppointments.some(function(appointment) {
+    return isBroadDelegationPosition_(positions[clean_(appointment.positionId)]);
+  });
+
+  const appointmentsBySlot = {};
+  snapshot.appointments.forEach(function(appointment) {
+    const key = clean_(appointment.positionId) + '|' + clean_(appointment.departmentId);
+    if (!appointmentsBySlot[key]) appointmentsBySlot[key] = [];
+    appointmentsBySlot[key].push(appointment);
+  });
+  const seenEmails = {};
+  const options = [];
+  const pushOption = function(appointment, node) {
+    const email = clean_(appointment.email).toLowerCase();
+    if (!email || email === targetEmail || seenEmails[email]) return;
+    seenEmails[email] = true;
+    const position = positions[clean_(node.positionId)] || {};
+    const department = departments[clean_(node.departmentId)] || {};
+    options.push({
+      appointmentId: clean_(appointment.appointmentId),
+      email: email,
+      name: clean_(appointment.displayName) || email,
+      positionId: clean_(node.positionId),
+      position: clean_(position.titleMY),
+      departmentId: clean_(node.departmentId),
+      department: clean_(department.nameMY)
+    });
+  };
+
+  if (broad) {
+    const allAppointments = snapshot.appointments.slice().sort(function(a, b) {
+      return departmentsOrder(a.departmentId) - departmentsOrder(b.departmentId);
+    });
+    allAppointments.forEach(function(appointment) {
+      const node = nodes.filter(function(item) {
+        return clean_(item.positionId) === clean_(appointment.positionId) && clean_(item.departmentId) === clean_(appointment.departmentId);
+      })[0];
+      if (node) pushOption(appointment, node);
+    });
+    return { scope: 'ALL', options: options };
+  }
+
   const childrenByParent = {};
   nodes.forEach(function(node) {
     const key = clean_(node.parentNodeId);
@@ -1322,8 +1377,7 @@ function taskDelegateOptions_(ss, recipientEmail) {
     childrenByParent[key].push(node);
   });
   const seedNodes = {};
-  snapshot.appointments.forEach(function(appointment) {
-    if (clean_(appointment.email).toLowerCase() !== targetEmail) return;
+  recipientAppointments.forEach(function(appointment) {
     nodes.forEach(function(node) {
       if (clean_(node.positionId) === clean_(appointment.positionId) && clean_(node.departmentId) === clean_(appointment.departmentId)) {
         seedNodes[node.nodeId] = true;
@@ -1346,39 +1400,20 @@ function taskDelegateOptions_(ss, recipientEmail) {
     frontier = next;
   }
   descendants.sort(function(a, b) {
-    const da = Number((departments[clean_(a.departmentId)] || {}).displayOrder || 99);
-    const db = Number((departments[clean_(b.departmentId)] || {}).displayOrder || 99);
+    const da = departmentsOrder(a.departmentId);
+    const db = departmentsOrder(b.departmentId);
     if (da !== db) return da - db;
     return Number(a.displayOrder || 0) - Number(b.displayOrder || 0);
   });
-  const appointmentsBySlot = {};
-  snapshot.appointments.forEach(function(appointment) {
-    const key = clean_(appointment.positionId) + '|' + clean_(appointment.departmentId);
-    if (!appointmentsBySlot[key]) appointmentsBySlot[key] = [];
-    appointmentsBySlot[key].push(appointment);
-  });
-  const seenEmails = {};
-  const options = [];
   descendants.forEach(function(node) {
     const candidates = appointmentsBySlot[clean_(node.positionId) + '|' + clean_(node.departmentId)] || [];
-    candidates.forEach(function(appointment) {
-      const email = clean_(appointment.email).toLowerCase();
-      if (!email || email === targetEmail || seenEmails[email]) return;
-      seenEmails[email] = true;
-      const position = positions[clean_(node.positionId)] || {};
-      const department = departments[clean_(node.departmentId)] || {};
-      options.push({
-        appointmentId: clean_(appointment.appointmentId),
-        email: email,
-        name: clean_(appointment.displayName) || email,
-        positionId: clean_(node.positionId),
-        position: clean_(position.titleMY),
-        departmentId: clean_(node.departmentId),
-        department: clean_(department.nameMY)
-      });
-    });
+    candidates.forEach(function(appointment) { pushOption(appointment, node); });
   });
-  return options;
+  return { scope: 'SUBORDINATES', options: options };
+}
+
+function taskDelegateOptions_(ss, recipientEmail) {
+  return taskDelegateInfo_(ss, recipientEmail).options;
 }
 
 function getOperationalTaskDetail(taskId) {
@@ -1397,11 +1432,13 @@ function getOperationalTaskDetail(taskId) {
     .sort(function(a, b) { return new Date(a.updatedAt) - new Date(b.updatedAt); });
   const canDelegate = !!(view.assignment && (view.isRecipient || context.role === 'PPS_ADMIN') &&
     clean_(view.recordState) !== 'CANCELLED' && clean_(view.status) !== 'COMPLETED');
+  const delegationInfo = canDelegate ? taskDelegateInfo_(ss, view.assignment.recipientUserId) : { scope: 'SUBORDINATES', options: [] };
   return response_({
     task: jsonSafe_(view),
     delegation: jsonSafe_({
       canDelegate: canDelegate,
-      options: canDelegate ? taskDelegateOptions_(ss, view.assignment.recipientUserId) : []
+      scope: delegationInfo.scope,
+      options: delegationInfo.options
     }),
     checklist: jsonSafe_(checklistRows_(ss, taskId).map(function(entry) { return checklistView_(entry, peopleNameMap_(ss)); })),
     links: jsonSafe_(taskLinks_(ss, taskId)),
@@ -1707,9 +1744,9 @@ function delegateOperationalTask(payload) {
     const isRecipient = fromEmail === context.identity.email;
     const isAdmin = context.role === 'PPS_ADMIN';
     if (!isRecipient && !isAdmin) throw new Error('Hanya penerima semasa atau PPS Admin boleh mendelegasikan tugasan ini.');
-    const options = taskDelegateOptions_(ss, fromEmail);
-    const option = options.filter(function(item) { return clean_(item.appointmentId) === clean_(toAppointmentId); })[0];
-    if (!option) throw new Error('Staf yang dipilih bukan staf di bawah penerima semasa.');
+    const delegationInfo = taskDelegateInfo_(ss, fromEmail);
+    const option = delegationInfo.options.filter(function(item) { return clean_(item.appointmentId) === clean_(toAppointmentId); })[0];
+    if (!option) throw new Error(delegationInfo.scope === 'ALL' ? 'Staf yang dipilih tidak sah.' : 'Staf yang dipilih bukan staf di bawah penerima semasa.');
     const now = now_();
     const updatedTask = Object.assign({}, task, {
       ownerDepartmentId: option.departmentId || task.ownerDepartmentId,
