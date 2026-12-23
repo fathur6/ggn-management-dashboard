@@ -576,6 +576,24 @@ Added four administrative positions under the Assistant Registrar (Academic):
 `PTPO_AKD_*` (Wan Nor Akmal, Intan Nadhirah). Their `People.department` moved to
 Akademik. The chart now has 14 nodes and 9 officers in Akademik.
 
+## Atiq added to Pentadbiran & HES (2026-12-23)
+
+- New position `PEMBANTU_KHIDMAT_AM` — **Pembantu Khidmat Am (Pembantu Operasi)**.
+- Atiq Qusyeri bin A Rashid (`atiqqusyeri@unisza.edu.my`, already active in
+  People under Pentadbiran) appointed to two new nodes:
+  - Pentadbiran: child of Penolong Pendaftar (Pentadbiran) (`AR_ADMINISTRATION`).
+  - Hal Ehwal Siswazah: child of Penolong Pendaftar (Hal Ehwal Siswazah)
+    (`AR_STUDENT_AFFAIRS`).
+- Both nodes use `OrgNodeLayout` `rowOffset: 2, colShift: 0, sideBranch: false`
+  so Atiq sits on a **new bottom row** (one row below the existing bottom row)
+  while remaining a direct child with a straight connector from the AR node.
+- `layoutOrgChart` (main + board) now honours a per-child `rowOffset` for normal
+  tree children (default 1) so a child can be placed on a lower row.
+- Fixed `buildOrgSnapshot_` to normalise appointment `effectiveFrom`/
+  `effectiveTo` with `sheetDateIso_` — newly appointed rows were stored as
+  Sheets Dates and broke google.script.run serialisation of
+  `getOrganisationBootstrap` (client saw null / `nodeLayout` error).
+
 ## Chart node administration
 
 `saveOrgNode` and `deleteOrgNode` (admin only, audited) manage the department
