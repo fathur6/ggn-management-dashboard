@@ -2476,7 +2476,7 @@ function sendTaskDigest() {
  * ------------------------------------------------------------------ */
 
 const MODULE_MAIL_FROM_ = 'pps@unisza.edu.my';
-const MODULE_MAIL_NAME_ = 'PPS GGN';
+const MODULE_MAIL_NAME_ = 'GGN·Pulse';
 const MODULE_EMAIL_LINKS_ = {
   quick: { label: 'Quick Dashboard', url: 'https://go.ggnpps.workers.dev/task-dashboard' },
   full: { label: 'Full Dashboard', url: 'https://go.ggnpps.workers.dev/ggn-tactical' },
