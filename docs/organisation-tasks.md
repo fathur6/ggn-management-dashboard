@@ -39,6 +39,7 @@ changing the tactical project model.
 | `Appointments` | appointmentId, userId (e-mail), positionId, departmentId, type, effective dates |
 | `OpTasks` | task record incl. issuer snapshots, owner department, status, progress, recordState |
 | `OpTaskAssignments` | accountable recipient per task with its own status/progress |
+| `OpTaskDelegates` | additive delegate colleagues (lazy sheet): user/appointment snapshots, note, checklistItemId/Text, status/progress, completedAt/By, isActive |
 | `OpTaskComments` | discussion thread |
 | `OpTaskProgress` | append-only progress history |
 | `OpNotifications` | in-app notifications with `eventKey` idempotency |
@@ -423,37 +424,49 @@ quick links to the main app and the PPS portal.
 - The checklist now has three columns: checkbox · item · **who completed it**
   (`doneByName`, resolved from People on the server).
 
-## Task delegation (v53)
+## Task delegation (v56)
 
 - Task drawer (main app and board) shows a **Delegasi** button beside
-  **Sunting arahan** when the viewer is the current recipient or PPS Admin
-  (task not completed/cancelled).
-- Clicking **Delegasi** opens an inline form: a select of active staff, an
-  optional note, and **Delegasikan tugas**.
-- **Scope (v53, 2026-12-23):** recipients holding **Dekan, Timbalan Dekan,
-  Penyelaras, Penolong Pendaftar or Penolong Pegawai Tadbir** positions
-  (matched by position code prefixes `DEAN|DD_|COORD_|AR_|PPT_` or title
-  wording; includes HES Hamizan) can delegate to **any active staff member
-  regardless of portfolio or level** (`scope: 'ALL'`, form copy "Pilih
-  mana-mana staf PPS … tanpa mengira portfolio dan level"). Other roles
-  (e.g. Pembantu Tadbir P/O) keep subordinate-only delegation from the org
-  chart (`scope: 'SUBORDINATES'`, recursively across their appointments).
-- Backend `taskDelegateInfo_(ss, recipientEmail)` returns `{ scope, options }`
-  sorted by department; `getOperationalTaskDetail` returns
-  `delegation: { canDelegate, scope, options }`.
-- `delegateOperationalTask({ taskId, expectedVersion, toAppointmentId, note })`
-  validates: version, not cancelled/completed, caller is current recipient or
-  PPS Admin, and target is in the allowed scope. It updates the accountable
-  assignment row (new recipient/appointment/department/name/position
-  snapshots, state ASSIGNED, acknowledgement reset, progress preserved),
-  updates task owner department, appends an OpTaskProgress history entry,
-  notifies the new recipient, issuer and old recipient (when an admin
-  delegates on their behalf), and writes a `DELEGATED` audit entry.
-- Live check for T-261223-006 (recipient Arif Fahimi bin Chik Ros, AR):
-  dropdown offered 16 active staff including the Dean, both Deputy Deans,
-  Penyelaras, ARs, PPTs and Hamizan, across Pentadbiran/Akademik/HES;
-  Arif excluded. Unit check confirmed PPT Hamizan gets `ALL` scope and a
-  Pembantu Tadbir P/O stays `SUBORDINATES`.
+  **Sunting arahan** when the viewer is the current (primary) recipient or
+  PPS Admin (task not completed/cancelled).
+- **Additive, not reassignment:** delegation creates rows in the lazy sheet
+  `OpTaskDelegates`; the primary `ACCOUNTABLE` assignment (recipient, owner
+  department, acknowledgement) is never changed. The original recipient
+  therefore keeps seeing the task, remains accountable and can add more
+  delegates at any time. Delegates are flagged `isDelegate` in the task view
+  and see the task in their **Tugasan Saya** received/completed/all filters.
+- **Multiple delegates:** the form lists available colleagues as checkboxes
+  (select one or many). Already-active delegates are filtered out; duplicate
+  submissions are skipped. Each delegate row carries an optional **Nota
+  arahan** and/or a **petikan checklist** (selected from the task's checklist
+  items; item text is snapshotted). Delegates can also be removed with
+  **Buang** (`removeTaskDelegate`, soft-deactivate) by the recipient or PPS
+  Admin while the task is active.
+- **Scope:** recipients holding **Dekan, Timbalan Dekan, Penyelaras, Penolong
+  Pendaftar or Penolong Pegawai Tadbir** positions (codes
+  `DEAN|DD_|COORD_|AR_|PPT_` or matching titles; includes HES Hamizan) can
+  delegate to **any active staff member regardless of portfolio or level**
+  (`scope: 'ALL'`). Other roles (e.g. Pembantu Tadbir P/O) keep
+  subordinate-only delegation from the org chart (`scope: 'SUBORDINATES'`).
+- **Shared completion KPI:** `completeOperationalTask` may be called by the
+  primary recipient, an active delegate, or PPS Admin. On completion every
+  active delegate row gets `status=COMPLETED`, `progress=100`,
+  `completedAt`, `completedBy`; task history/notification record "KPI
+  dikongsi bersama: <names>" and task view exposes `completedWith`. Reopen
+  resets delegate completion fields; cancel marks delegates CANCELLED; purge
+  deletes OpTaskDelegates rows too.
+- **Backend:** `taskDelegateInfo_` returns `{ scope, options }`;
+  `getOperationalTaskDetail` returns `delegation` and each task view includes
+  `delegates`/`isDelegate`/`completedWith`; `delegateOperationalTask` accepts
+  `delegates: [{ appointmentId, note, checklistItemId }]` (legacy single
+  `toAppointmentId` still tolerated); `removeTaskDelegate` deactivates one.
+  Participant checks (`assertTaskParticipant_`, comments) include delegates;
+  notifications/audit `DELEGATED` / `DELEGATE_REMOVED` recorded.
+- **Live check 2026-12-23 (v56):** drawer on T-261223-006 shows 16 selectable
+  colleagues as checkboxes, note field and "Petik daripada checklist" picker;
+  unit checks confirm primary recipient stays `isRecipient`, delegate
+  `isDelegate`, multiple rows created with note/checklist snapshot, original
+  assignment untouched, notifications/history emitted.
 
 ## Department header bar (v30)
 
