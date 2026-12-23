@@ -423,6 +423,33 @@ quick links to the main app and the PPS portal.
 - The checklist now has three columns: checkbox · item · **who completed it**
   (`doneByName`, resolved from People on the server).
 
+## Task delegation to a subordinate (v52)
+
+- Task drawer (main app and board) shows a **Delegasi** button beside
+  **Sunting arahan** when the viewer is the current recipient or PPS Admin
+  (task not completed/cancelled).
+- Clicking **Delegasi** opens an inline form: a **Staf di bawah** select
+  listing active officers in the org chart below the current recipient
+  (recursively across all the recipient's appointments, deduped by person,
+  with name — position (department)), an optional note, and
+  **Delegasikan tugas**.
+- Backend `taskDelegateOptions_(ss, recipientEmail)` resolves descendants
+  from `OrgNodes` + `Appointments`; `getOperationalTaskDetail` returns
+  `delegation: { canDelegate, options }`.
+- `delegateOperationalTask({ taskId, expectedVersion, toAppointmentId, note })`
+  validates: version, not cancelled/completed, caller is current recipient or
+  PPS Admin, and target is a genuine subordinate of the current recipient.
+  It updates the accountable assignment row (new recipient/appointment/
+  department/name/position snapshots, state ASSIGNED, acknowledgement reset,
+  progress preserved), updates task owner department, appends an
+  OpTaskProgress history entry, notifies the new recipient, issuer and old
+  recipient (when an admin delegates on their behalf), and writes a
+  `DELEGATED` audit entry.
+- Example live options for task T-261223-006 (recipient Arif Fahimi bin Chik
+  Ros, AR HES + AR Pentadbiran): Zailawati binti Mohamad (Pentadbiran),
+  Muhammad Hamizan bin Mawaridi (HES), Nazatul Faraharisa Muhamad Nazer
+  (HES).
+
 ## Department header bar (v30)
 
 Every department header in both the board and the main Organisasi tab carries a
