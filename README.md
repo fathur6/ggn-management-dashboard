@@ -15,3 +15,7 @@ The app deliberately fails closed if the backend and authentication configuratio
 ## Advanced actions
 
 The v2 adapter enforces recipient/admin delegation according to Apps Script v53: Dean, Deputy Dean, Coordinator, Assistant Registrar and Assistant Administrative Officer may select eligible active PPS officers across portfolios and ranks; other positions remain subordinate-only, issuer/admin edits and cancellation, admin reopening, participant-only file access and additions, and a 2 MiB upload limit via Netlify. Existing Drive links retain their own sharing permissions; files uploaded before delegation may require access updates. No automatic test writes are performed against production data.
+
+## Release v53.1 verification
+
+After publishing to the existing ggn-task project, reload the root URL and confirm the footer reads v53.1. The task drawer now loads versioned JavaScript and CSS. If the new drawer displays a backend-update notice, update the existing Apps Script API deployment using the v53 integration instructions above; do not enable delegation without server permission. A browser refresh alone cannot upgrade an old production deployment.

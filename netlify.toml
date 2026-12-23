@@ -28,3 +28,14 @@
   for = "/api/*"
   [headers.values]
     Cache-Control = "no-store"
+
+# Revalidate the entry document on every navigation to pick up asset versions.
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
