@@ -1054,7 +1054,7 @@ function buildOrgSnapshot_(ss) {
       appointmentId: appointment.appointmentId, userId: clean_(appointment.userId).toLowerCase(),
       positionId: appointment.positionId, departmentId: appointment.departmentId,
       appointmentType: appointment.appointmentType || 'PERMANENT',
-      effectiveFrom: appointment.effectiveFrom, effectiveTo: appointment.effectiveTo,
+      effectiveFrom: sheetDateIso_(appointment.effectiveFrom), effectiveTo: sheetDateIso_(appointment.effectiveTo),
       displayName: person ? person.displayName : '', email: person ? person.email : '',
       vacant: !person
     };
