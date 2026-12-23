@@ -2430,7 +2430,7 @@ function purgeCancelledTask(taskId) {
 /** One digest e-mail per user with their open workload (legacy). */
 function sendTaskDigest() {
   const context = triggerAdminContext_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar digest.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar digest.');
   const ss = context.ss;
   assertOrgReady_(ss);
   if (!notificationsEmailEnabled_()) return response_({ skipped: true, reason: 'NOTIFY_EMAIL bukan "on"' });
@@ -2575,6 +2575,19 @@ function previewEmailHtml_(html) {
  * Weekly Dean report — Thursday, 16:30 Asia/Kuala_Lumpur
  * ------------------------------------------------------------------ */
 
+function isScriptOwnerIdentity_(email) {
+  try {
+    const effective = clean_(Session.getEffectiveUser().getEmail()).toLowerCase();
+    return !!effective && effective === clean_(email).toLowerCase();
+  } catch (error) {
+    return false;
+  }
+}
+
+function canManageDigest_(context) {
+  return context.role === 'PPS_ADMIN' || isScriptOwnerIdentity_(context.identity.email);
+}
+
 function triggerAdminContext_() {
   const ss = openExecutionSpreadsheet_();
   let email = signedInEmail_();
@@ -2681,7 +2694,7 @@ function digestHtmlToText_(html) {
  */
 function sendDailyTaskDigest(force) {
   const context = triggerAdminContext_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar digest.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar digest.');
   const ss = context.ss;
   assertOrgReady_(ss);
   const isForce = force === true;
@@ -2759,7 +2772,7 @@ function sendDailyTaskDigest(force) {
 /** Admin preview: returns the HTML that would be e-mailed to the first recipient. */
 function previewDailyTaskDigest() {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat pratonton.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh melihat pratonton.');
   const ss = context.ss;
   const tasks = loadOperationalTasks_(ss).filter(function(task) { return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED'; });
   const view = tasks.map(function(task) { return taskView_(task, { email: 'digest@local' }, {}); });
@@ -2863,7 +2876,7 @@ function buildDeanWeeklyReportHtml_(ss, recipientName) {
 /** Admin preview: returns the weekly Dean report HTML (no e-mail sent). */
 function previewDeanWeeklyReport() {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat pratonton laporan Dekan.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh melihat pratonton laporan Dekan.');
   const ss = context.ss;
   assertOrgReady_(ss);
   const recipients = deanOfficers_(ss);
@@ -2885,7 +2898,7 @@ function previewDeanWeeklyReport() {
  */
 function sendWeeklyDeanReport(force) {
   const context = triggerAdminContext_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar laporan mingguan Dekan.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar laporan mingguan Dekan.');
   const ss = context.ss;
   assertOrgReady_(ss);
   const isForce = force === true;
@@ -2926,7 +2939,7 @@ function sendWeeklyDeanReport(force) {
 /** Admin: sends the weekly Dean report as a test to one address (no trigger property touched). */
 function sendDeanReportTestMail(toEmail) {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
   const ss = context.ss;
   assertOrgReady_(ss);
   const to = email_(toEmail || context.identity.email, 'toEmail');
@@ -2942,7 +2955,7 @@ function sendDeanReportTestMail(toEmail) {
 /** Installs (once) the daily digest (08:30 Ahad-Khamis) and weekly Dean report (Khamis 16:30) triggers. */
 function installTaskDigestTrigger() {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh memasang trigger digest.');
   const triggers = ScriptApp.getProjectTriggers();
   const hasDaily = triggers.some(function(trigger) {
     return trigger.getHandlerFunction() === 'sendDailyTaskDigest' || trigger.getHandlerFunction() === 'sendTaskDigest';
@@ -2983,7 +2996,7 @@ function installTaskDigestTrigger() {
 /** Admin: switches the digest e-mail mirror on or off (script property NOTIFY_EMAIL). */
 function setDigestSetting(enabled) {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menukar tetapan digest.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menukar tetapan digest.');
   const on = enabled === true || String(enabled).toLowerCase() === 'true' || String(enabled).toLowerCase() === 'on';
   PropertiesService.getScriptProperties().setProperty('NOTIFY_EMAIL', on ? 'on' : 'off');
   return response_({ notifyEmail: on ? 'on' : 'off' });
@@ -2992,7 +3005,7 @@ function setDigestSetting(enabled) {
 /** Admin: digest + weekly Dean report configuration status. */
 function getDigestStatus() {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh melihat status digest.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh melihat status digest.');
   const props = PropertiesService.getScriptProperties();
   let triggers = [];
   let triggersError = '';
@@ -3027,7 +3040,7 @@ function getDigestStatus() {
 /** Admin helper to run from the Apps Script editor: checks Gmail alias pps@unisza.edu.my. */
 function getMailSenderStatus() {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menyemak status penghantar emel.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menyemak status penghantar emel.');
   let aliases = [];
   let error = '';
   try { aliases = moduleMailAliases_(); } catch (e) { error = String(e && e.message || e); }
@@ -3044,7 +3057,7 @@ function getMailSenderStatus() {
 /** Admin: sends the digest HTML to one address as a test (does not touch LAST_DIGEST_DATE). */
 function sendDigestTestMail(toEmail) {
   const context = orgIdentity_();
-  if (context.role !== 'PPS_ADMIN') throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
+  if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
   const ss = context.ss;
   const to = email_(toEmail || context.identity.email, 'toEmail');
   const tasks = loadOperationalTasks_(ss).filter(function(task) { return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED'; });
