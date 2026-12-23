@@ -249,7 +249,7 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
 3. **pps@ send-as alias:** confirmed 2026-12-23 that the owner account
    `pps_tdakademik@unisza.edu.my` already has **UniSZA Graduate School
    <pps@unisza.edu.my>** in Gmail "Send mail as". All module e-mail is sent
-   from that executing account as `pps@unisza.edu.my` ("PPS GGN", reply-to
+   from that executing account as `pps@unisza.edu.my` ("GGN·Pulse", reply-to
    `pps@unisza.edu.my`) via
    `GmailApp.sendEmail(..., { from: 'pps@unisza.edu.my', replyTo: 'pps@unisza.edu.my' })`.
    If the alias is missing on the executing account, sending fails loudly
@@ -274,7 +274,7 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
 
 - **Sender**: every module e-mail (daily digest, issuer digest, task
   notifications, test mails and Dean report) is sent from
-  **pps@unisza.edu.my** ("PPS GGN") via GmailApp. Requires the `mail.google.com`
+  **pps@unisza.edu.my** ("GGN·Pulse") via GmailApp. Requires the `mail.google.com`
   scope and the verified Gmail send-as alias.
 - **Buttons**: every HTML e-mail has three button-only calls to action — the
   raw URL is hidden in the `href`, only the button label is shown — plus an
@@ -336,6 +336,8 @@ Verified live:
 - Settings → Digest panel now reports Penghantar `pps@unisza.edu.my`, alias
   sedia, both triggers ada, Dean recipient
   `mutiasobihah@unisza.edu.my`; no permission errors.
+
+Sender display name changed to **GGN·Pulse** (v51, @115); verified live 08:24 MYT — mailbox shows From **GGN·Pulse <pps@unisza.edu.my>**.
 
 Minor cleanup left: an unverified `PPS GGN <pps@unisza.edu.my>` send-as entry
 still shows on fathurrahman's Gmail; it is unused and can be deleted any time.
