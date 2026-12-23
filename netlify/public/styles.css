@@ -132,3 +132,25 @@ dialog{width:min(680px,calc(100% - 32px));max-height:min(90vh,900px);padding:0;b
 /* GGN·Pulse wordmark: keep PPS logo and action buttons visible on phones. */
 .brand .logo{font-size:clamp(18px,3vw,26px);letter-spacing:-.055em;white-space:nowrap}
 @media(max-width:420px){.brand .logo{font-size:17px}.brand{gap:6px}.pps-header-logo{width:clamp(58px,20vw,86px)}}
+
+/* Task details: responsive metadata, participants and permission-gated actions */
+.detail-tags{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.detail-top-actions{margin:12px 0}
+.detail-top-actions:empty{display:none}
+.detail-description{font-size:15px!important;line-height:1.65!important}
+.detail-people{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;background:var(--bg);padding:15px;border:1px solid var(--border);border-radius:14px;margin:14px 0}
+.detail-person{display:flex;flex-direction:column;gap:5px;min-width:0;text-align:center;overflow-wrap:anywhere}
+.detail-person>small{font-size:10px;font-weight:750;letter-spacing:.045em;color:var(--muted)}
+.detail-person strong{font-size:14px}
+.detail-arrow{color:var(--muted);font-size:20px}
+.detail-grid .fact{min-width:0;overflow-wrap:anywhere}
+.detail-editor{border:1px solid var(--border);border-radius:14px;padding:14px;background:var(--bg)}
+.detail-section .form-grid label{display:grid;gap:5px;min-width:0}
+.detail-section .form-grid input,.detail-section .form-grid select,.detail-section .form-grid textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.detail-section input[type=file]{display:none}
+.detail-section .action-buttons button{white-space:normal;min-height:44px;flex:1 1 135px}
+.success-button,.danger-button{min-height:44px;border:1px solid var(--border);padding:10px 12px;border-radius:12px;font-weight:650;font-size:13px}
+.success-button{color:white;background:#08754e;border-color:#08754e}
+.danger-button{color:var(--red);background:var(--surface)}
+.attachment-files{border-top:1px solid var(--border);margin:9px 0;padding-top:8px}
+@media(max-width:480px){.detail-people{grid-template-columns:1fr;gap:5px;padding:12px}.detail-arrow{transform:rotate(90deg);text-align:center}.detail-person{gap:2px}.detail-top-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.detail-top-actions button:only-child{grid-column:1/-1}.detail-section .action-buttons button{flex:1 1 125px}.detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

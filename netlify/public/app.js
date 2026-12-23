@@ -271,7 +271,7 @@ async function openDetail(id){
   if(!state.token)return;
   const epoch=++state.detailEpoch;state.detailId=id;state.detail=null;error('detail-error','');$('detail-title').textContent='Memuatkan tugasan…';skeleton($('detail-body'));
   if(!$('task-dialog').open)$('task-dialog').showModal();
-  try{const d=await api('detail',{taskId:id});if(epoch!==state.detailEpoch)return;state.detail=d;renderDetail();}
+  try{const d=await api('detail',{taskId:id});if(epoch!==state.detailEpoch)return;state.detail=d;renderDetail();loadDetailAttachments(d,epoch);}
   catch(e){if(epoch===state.detailEpoch){$('detail-title').textContent='Tugasan';$('detail-body').replaceChildren();error('detail-error',e.message);}}
 }
 function section(title){const s=el('section','detail-section');if(title)s.append(el('h3','',title));return s;}
@@ -279,8 +279,8 @@ function fact(label,value){return append(el('div','fact'),el('small','',label),e
 function labeledField(label,input){const l=el('label','small');l.textContent=label;l.append(input);return l;}
 function setBusy(busy){
   state.busy=busy;
-  $('detail-body').querySelectorAll('button,input,textarea').forEach(n=>{
-    if(busy){n.dataset.wasDisabled=String(n.disabled);n.disabled=true;}
+  $('detail-body').querySelectorAll('button,input,textarea,select').forEach(n=>{
+    if(busy){if(!Object.hasOwn(n.dataset,'wasDisabled'))n.dataset.wasDisabled=String(n.disabled);n.disabled=true;}
     else if(Object.hasOwn(n.dataset,'wasDisabled')){n.disabled=n.dataset.wasDisabled==='true';delete n.dataset.wasDisabled;}
   });
 }
@@ -290,19 +290,101 @@ async function mutate(action,payload){
   let written=false;
   try{
     await api(action,{taskId:id,...payload});written=true;toast('Perubahan disimpan.');
-    if(epoch===state.detailEpoch&&$('task-dialog').open){const data=await api('detail',{taskId:id});if(epoch===state.detailEpoch){state.detail=data;renderDetail();}}
+    if(epoch===state.detailEpoch&&$('task-dialog').open){const data=await api('detail',{taskId:id});if(epoch===state.detailEpoch){state.detail=data;renderDetail();setBusy(true);loadDetailAttachments(data,epoch);}}
     await load();
   }catch(e){if(epoch===state.detailEpoch){error('detail-error',written?'Perubahan disimpan, tetapi paparan belum diselaraskan. Tutup dan buka semula.':e.message);}if(written)await load();}
   finally{state.busy=false;if(epoch===state.detailEpoch)setBusy(false);}
 }
+
+function detailInput(type,value='',maxLength){const n=el(type==='textarea'?'textarea':'input');if(type!=='textarea')n.type=type;else n.rows=4;n.value=value||'';if(maxLength)n.maxLength=maxLength;return n;}
+function detailSelect(options,value){const n=el('select');n.replaceChildren(...options.map(x=>new Option(x.label,x.value)));n.value=value||'';return n;}
+function detailPanel(body,title,fields,buttonText,onSave){
+  body.querySelector('.detail-editor')?.remove();
+  const panel=section(title);panel.classList.add('detail-editor');const form=el('form','form-grid');
+  append(form,...fields,append(el('div','action-buttons'),btn('Batal','secondary',()=>panel.remove()),Object.assign(el('button','primary',buttonText),{type:'submit'})));
+  form.addEventListener('submit',e=>{e.preventDefault();if(!state.busy)onSave();});
+  panel.append(form);body.insertBefore(panel,body.children[1]||null);panel.scrollIntoView({block:'nearest',behavior:'smooth'});return panel;
+}
+function openDelegation(body,d){
+  const t=d.task,options=d.delegation?.options||[];
+  if(!options.length){error('detail-error','Tiada pegawai bawahan yang layak menerima delegasi.');return;}
+  const select=detailSelect([{label:'Pilih pegawai bawahan',value:''},...options.map(x=>({value:x.appointmentId,label:[x.name,x.position,x.department].filter(Boolean).join(' · ')}))],'');select.required=true;
+  const note=detailInput('textarea','',500);note.placeholder='Nota delegasi (pilihan)';
+  detailPanel(body,'Delegasi tugasan',[el('p','small','Penerima baharu akan mengambil alih tugasan. Kemajuan dikekalkan dan penerima perlu mengakui arahan semula. Lampiran sedia ada mungkin memerlukan perkongsian semula.'),labeledField('Pegawai bawahan',select),labeledField('Nota',note)],'Delegasi',()=>{
+    const option=options.find(x=>x.appointmentId===select.value);if(!option)return;
+    if(window.confirm('Delegasikan tugasan kepada '+option.name+'?'))mutate('delegate',{version:t.version,toAppointmentId:select.value,note:note.value});
+  });
+}
+function openEdit(body,d){
+  const t=d.task, title=detailInput('text',t.title,200),desc=detailInput('textarea',t.description,4000),date=detailInput('date',t.dueDate),time=detailInput('time',t.dueTime),pr=detailSelect(Object.entries(priority).map(([value,label])=>({value,label})),t.priority||'NORMAL');
+  title.required=desc.required=date.required=true;
+  const choices=(d.projects||[]).map(x=>({value:x.id,label:x.title+(x.department?' · '+x.department:'')}));
+  if(t.relatedProjectId&&!choices.some(x=>x.value===t.relatedProjectId))choices.push({value:t.relatedProjectId,label:d.relatedProjectTitle||t.relatedProjectId});
+  const project=detailSelect([{value:'',label:'Tiada kaitan'},...choices],t.relatedProjectId);
+  detailPanel(body,'Sunting arahan',[labeledField('Tajuk',title),labeledField('Arahan / keterangan',desc),labeledField('Keutamaan',pr),labeledField('Tarikh akhir',date),labeledField('Masa (pilihan)',time),labeledField('Projek taktikal',project)],'Simpan arahan',()=>{
+    if(!title.value.trim()||!desc.value.trim())return error('detail-error','Tajuk dan keterangan diperlukan.');
+    mutate('edit',{version:t.version,title:title.value.trim(),description:desc.value.trim(),priority:pr.value,dueDate:date.value,dueTime:time.value,relatedProjectId:project.value});
+  });
+}
+function openReason(body,t,action){
+  const reason=detailInput('textarea','',500);reason.required=true;const cancel=action==='cancel';
+  detailPanel(body,cancel?'Batal tugasan':'Buka semula tugasan',[labeledField('Sebab',reason)],cancel?'Sahkan pembatalan':'Buka semula',()=>{
+    if(!reason.value.trim())return error('detail-error','Sebab diperlukan.');
+    if(window.confirm(cancel?'Batal tugasan ini?':'Buka semula tugasan ini?'))mutate(action,{version:t.version,reason:reason.value.trim()});
+  });
+}
+function fileData(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onerror=()=>reject(new Error('Fail tidak dapat dibaca.'));r.onload=()=>resolve(String(r.result).split(',')[1]);r.readAsDataURL(file);});}
+async function loadDetailAttachments(d,epoch){
+  if(!d.permissions?.attachmentRead)return;
+  try{
+    const result=await api('attachments',{taskId:d.task.taskId});
+    if(epoch!==state.detailEpoch||state.detail!==d)return;
+    d.attachments=result.attachments||[];renderAttachmentList(d);
+  }catch(e){if(epoch===state.detailEpoch&&state.detail===d){d.attachmentError=e.message;renderAttachmentList(d);}}
+}
+function renderAttachmentList(d){
+  const box=$('attachment-files');if(!box)return;box.replaceChildren();
+  const list=d.attachments||[];
+  if(d.attachmentError){box.append(el('p','small','Fail tidak dapat dimuatkan: '+d.attachmentError));return;}
+  if(!d.attachments){box.append(el('p','small','Memuatkan fail…'));return;}
+  for(const file of list){const url=safeUrl(file.url);if(!url)continue;const a=el('a','link-row',file.fileName||'Fail');a.href=url;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}
+  if(!list.length)box.append(el('p','small','Belum ada fail.'));
+  const heading=$('attachment-heading');if(heading)heading.textContent='Lampiran ('+((d.links||[]).length+list.length)+')';
+}
+function renderAttachments(body,d){
+  const p=d.permissions||{},ls=section('Lampiran ('+(d.links||[]).length+')');ls.querySelector('h3').id='attachment-heading';
+  for(const link of d.links||[]){const url=safeUrl(link.url);if(!url)continue;const a=el('a','link-row',link.title||link.url);a.href=url;a.target='_blank';a.rel='noopener noreferrer';ls.append(a);}
+  if(!(d.links||[]).length)ls.append(el('p','small','Belum ada pautan.'));
+  if(p.attachmentRead){const files=el('div','attachment-files');files.id='attachment-files';ls.append(files);}
+  if(p.attachmentWrite){
+    const actions=el('div','action-buttons');
+    const linkForm=el('form','form-grid');linkForm.hidden=true;
+    const title=detailInput('text','',200),url=detailInput('url','',2000);url.required=true;
+    append(linkForm,labeledField('Nama pautan (pilihan)',title),labeledField('URL (Google Drive / OneDrive)',url),Object.assign(el('button','primary','Tambah pautan'),{type:'submit'}));
+    linkForm.addEventListener('submit',e=>{e.preventDefault();if(!safeUrl(url.value))return error('detail-error','URL mesti bermula dengan http:// atau https://.');mutate('linkAdd',{title:title.value.trim(),url:url.value.trim()});});
+    const file=el('input');file.type='file';file.setAttribute('aria-label','Pilih fail lampiran');file.hidden=true;
+    const upload=btn('+ Fail','primary',()=>file.click());
+    file.addEventListener('change',async()=>{const f=file.files?.[0];if(!f)return;if(f.size>2*1024*1024||f.size===0){file.value='';return error('detail-error','Fail mesti antara 1 bait hingga 2 MB.');}if(!window.confirm('Muat naik '+f.name+' dan kongsi dengan pemberi, penerima dan PPS?')){file.value='';return;}
+      try{const data=await fileData(f);if(state.detail!==d)return;await mutate('attachmentUpload',{fileName:f.name,mimeType:f.type,dataBase64:data});}catch(e){error('detail-error',e.message);}finally{file.value='';}
+    });
+    append(actions,btn('+ Pautan','secondary',()=>{linkForm.hidden=!linkForm.hidden;}),upload,file);
+    append(ls,actions,linkForm,el('p','small','Fail maksimum 2 MB melalui aplikasi. Fail dikongsi mengikut fungsi sedia ada PPS; pautan tidak mengubah kebenaran Drive atau OneDrive.'));
+  }
+  body.append(ls);if(p.attachmentRead)renderAttachmentList(d);
+}
 function renderDetail(){
   const d=state.detail,t=d.task,p=d.permissions||{};const body=$('detail-body');body.replaceChildren();$('detail-title').textContent=t.title||'Tugasan';
   const summary=section('');
-  append(summary,append(el('div','card-top'),el('span','code',t.taskCode||''),badge(t)),bar(t));
-  const facts=append(el('div','detail-grid'),fact('Pegawai',t.assignment?.recipientName),fact('Pemberi arahan',t.issuerName),fact('Tarikh akhir',fmtDate(t.dueDate)+(t.dueTime?' · '+t.dueTime:'')),fact('Keutamaan',priority[t.priority]||t.priority),fact('Status',labels[t.status]||t.status),fact('Pengakuan',t.assignment?.acknowledgedAt?'Diakui · '+fmtStamp(t.assignment.acknowledgedAt):'Belum diakui'));
-  append(summary,facts,t.description?el('p','',t.description):null);body.append(summary);
-  if(p.progress||p.complete||p.acknowledge){
-    const s=section('Kemas kini tugasan'),form=el('div','form-grid');const note=el('textarea');note.maxLength=1000;note.placeholder='Catatan kemajuan (pilihan)';note.rows=2;
+  const titlebar=append(el('div','card-top'),el('span','code',t.taskCode||''),badge(t));
+  const tags=append(el('div','detail-tags'),el('span','pill',labels[t.status]||t.status||'—'),el('span','pill',priority[t.priority]||t.priority||'—'));
+  const actions=el('div','action-buttons detail-top-actions');
+  if(p.delegate){const b=btn('Delegasi','primary',()=>openDelegation(body,d));if(!d.delegation?.options?.length){b.disabled=true;b.title='Tiada pegawai bawahan yang layak';}actions.append(b);}
+  if(p.edit)actions.append(btn('Sunting arahan','secondary',()=>openEdit(body,d)));
+  const people=append(el('div','detail-people'),append(el('div','detail-person'),el('small','','DIKELUARKAN OLEH'),el('strong','',t.issuerName||'—'),el('span','small',t.issuerPosition||'')),el('span','detail-arrow','→'),append(el('div','detail-person'),el('small','','DITUGASKAN KEPADA'),el('strong','',t.assignment?.recipientName||'—'),el('span','small',t.assignment?.recipientPosition||'')));
+  append(summary,titlebar,tags,actions,t.description?el('p','detail-description',t.description):null,people,append(el('div','detail-grid'),fact('Tarikh arahan',fmtDate(t.issuedAt)),fact('Tarikh akhir',fmtDate(t.dueDate)+(t.dueTime?' · '+t.dueTime:'')),fact('Kemajuan',num(t.progress)+'%'),fact('Akaun diakui',t.assignment?.acknowledgedAt?'Diakui · '+fmtStamp(t.assignment.acknowledgedAt):'Belum'),fact('Projek taktikal',d.relatedProjectTitle||t.relatedProjectId)),bar(t));body.append(summary);
+  if(!d.bridgeVersion)body.append(el('p','small','Fungsi delegasi, sunting arahan dan fail memerlukan kemas kini backend PPS.'));
+  if(p.progress||p.complete||p.acknowledge||p.cancel||p.reopen){
+    const s=section('Kemas kini kemajuan'),form=el('div','form-grid');const note=el('textarea');note.maxLength=1000;note.placeholder='Catatan kemajuan (pilihan)';note.rows=2;
     if(p.progress){
       const range=el('input');range.type='range';range.min=0;range.max=99;range.value=Math.min(num(t.progress),99);range.setAttribute('aria-label','Kemajuan baharu');
       const value=el('strong','progress-label',range.value+'%');range.addEventListener('input',()=>value.textContent=range.value+'%');
@@ -310,7 +392,9 @@ function renderDetail(){
     }
     const row=el('div','action-buttons');
     if(p.acknowledge)row.append(btn('Akui arahan','secondary',()=>mutate('acknowledge',{version:t.version})));
-    if(p.complete)row.append(btn('Tandakan selesai','secondary',()=>{if(window.confirm('Tandakan tugasan ini selesai pada 100%?'))mutate('complete',{version:t.version,note:note.value});}));
+    if(p.complete)row.append(btn('Tandakan selesai','success-button',()=>{if(window.confirm('Tandakan tugasan ini selesai pada 100%?'))mutate('complete',{version:t.version,note:note.value});}));
+    if(p.cancel)row.append(btn('Batal tugasan','danger-button',()=>openReason(body,t,'cancel')));
+    if(p.reopen)row.append(btn('Buka semula','secondary',()=>openReason(body,t,'reopen')));
     append(form,row);s.append(form);body.append(s);
   }
   const checklist=d.checklist||[],cs=section('Checklist · '+checklist.filter(c=>c.done).length+'/'+checklist.length);
@@ -324,18 +408,14 @@ function renderDetail(){
   if(!checklist.length)cs.append(el('p','small','Belum ada item checklist.'));
   if(p.checklist){const input=el('input');input.placeholder='Tambah item checklist';input.maxLength=300;input.setAttribute('aria-label','Item checklist baharu');const b=btn('Tambah','primary',()=>{if(input.value.trim())mutate('checklistAdd',{text:input.value.trim()});});append(cs,append(el('div','form-row'),input,b));}
   body.append(cs);
-  const ls=section('Pautan lampiran');
-  const links=(d.links||[]).filter(x=>safeUrl(x.url));
-  for(const link of links){const a=el('a','link-row',link.title||link.url);a.href=safeUrl(link.url);a.target='_blank';a.rel='noopener noreferrer';ls.append(a);}
-  if(!links.length)ls.append(el('p','small','Tiada pautan.' ));
-  body.append(ls);
-  const comments=section('Komen · '+(d.comments||[]).length);
+  renderAttachments(body,d);
+  const comments=section('Perbincangan · '+(d.comments||[]).length);
   for(const c of d.comments||[]){append(comments,append(el('div','comment'),el('strong','',c.authorName||'Pegawai'),el('div','small',fmtStamp(c.createdAt)),el('p','',c.message||'')));}
   if(!(d.comments||[]).length)comments.append(el('p','small','Belum ada komen.'));
   if(p.comment){const input=el('textarea');input.rows=2;input.maxLength=4000;input.placeholder='Tulis komen atau soalan';input.setAttribute('aria-label','Komen baharu');append(comments,append(el('div','form-grid'),input,btn('Hantar komen','primary',()=>{if(input.value.trim())mutate('comment',{message:input.value.trim()});})));}
   body.append(comments);
-  const history=section('Sejarah kemajuan');
-  for(const c of [...(d.history||[])].reverse()){append(history,append(el('div','comment'),el('strong','',num(c.previousProgress)+'% → '+num(c.newProgress)+'%'),el('div','small',fmtStamp(c.updatedAt)),el('p','',c.updateNote||labels[c.newStatus]||'')));}
+  const history=section('Sejarah aktiviti');
+  for(const c of [...(d.history||[])].reverse()){append(history,append(el('div','comment'),el('strong','',num(c.previousProgress)+'% → '+num(c.newProgress)+'%'),el('div','small',[c.updatedBy,fmtStamp(c.updatedAt)].filter(Boolean).join(' · ')),el('p','',c.updateNote||labels[c.newStatus]||'')));}
   if(!(d.history||[]).length)history.append(el('p','small','Tiada rekod kemajuan.'));
   body.append(history);
 }

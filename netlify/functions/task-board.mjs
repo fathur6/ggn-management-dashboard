@@ -2,7 +2,7 @@ import {OAuth2Client} from 'google-auth-library';
 import {createHmac,randomBytes} from 'node:crypto';
 
 const verifier = new OAuth2Client();
-const actions = new Set(['bootstrap','detail','acknowledge','progress','complete','checklistAdd','checklistSet','comment','notificationsRead']);
+const actions = new Set(['bootstrap','detail','acknowledge','progress','complete','checklistAdd','checklistSet','comment','notificationsRead','delegate','edit','cancel','reopen','attachments','attachmentUpload','linkAdd']);
 const header = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const reply = (status,body) => new Response(JSON.stringify(body),{status,headers:header});
 const fail = (status,message) => reply(status,{ok:false,message});
@@ -33,17 +33,18 @@ export default async function handler(request) {
   let input;
   try {
     const raw=await request.text();
-    if(raw.length>10000)return fail(413,'Permintaan terlalu panjang.');
+    if(raw.length>3*1024*1024)return fail(413,'Permintaan terlalu panjang.');
     input=JSON.parse(raw);
     if(!input || !actions.has(input.action) || (input.payload!==undefined &&
         (!input.payload || typeof input.payload!=='object'||Array.isArray(input.payload))))return fail(400,'Tindakan tidak sah.');
+    if(input.action!=='attachmentUpload'&&raw.length>10000)return fail(413,'Permintaan terlalu panjang.');
   } catch {return fail(400,'Permintaan tidak sah.');}
   const body=JSON.stringify({v:1,ts:Date.now(),nonce:randomBytes(16).toString('hex'),email:identity.email.toLowerCase(),action:input.action,payload:input.payload||{}});
   const signature=createHmac('sha256',secret).update(body,'utf8').digest('hex');
   // Read-only calls can take longer during Apps Script cold starts. Leave
   // time for token verification and response handling within Netlify's limit.
-  const readOnly = input.action==='bootstrap' || input.action==='detail';
-  const timeoutMs = readOnly ? 50000 : 25000;
+  const readOnly = ['bootstrap','detail','attachments'].includes(input.action);
+  const timeoutMs = readOnly || input.action==='attachmentUpload' ? 50000 : 25000;
   const started = Date.now();
   const diagnostic = (reason,status) => console.warn(JSON.stringify({
     event:'gas_bridge_failure',action:input.action,reason,status,elapsedMs:Date.now()-started,timeoutMs
