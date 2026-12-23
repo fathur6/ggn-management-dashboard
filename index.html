@@ -3330,6 +3330,10 @@
         const [savingEdit, setSavingEdit] = useState(false);
         const [newItem, setNewItem] = useState("");
         const [checklistBusy, setChecklistBusy] = useState(false);
+        const [delegateOpen, setDelegateOpen] = useState(false);
+        const [delegateTo, setDelegateTo] = useState("");
+        const [delegateNote, setDelegateNote] = useState("");
+        const [delegateBusy, setDelegateBusy] = useState(false);
 
         const loadAttachments = async function () {
           try {
@@ -3373,6 +3377,10 @@
         const canUpdate = task.isRecipient || role === "PPS_ADMIN";
         const checklist = detail.checklist || [];
         const links = detail.links || [];
+        const delegation = detail.delegation || {};
+        const delegateOptions = delegation.options || [];
+        const canDelegate = !!(delegation.canDelegate && task.status !== "COMPLETED" && task.recordState !== "CANCELLED");
+        const canEditHeader = !!(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED";
 
         return (
           <Drawer title={task.taskCode} onClose={onClose}>
@@ -3380,19 +3388,33 @@
               <OrgChip status={task.status} />
               <HealthChip health={task.deadlineHealth} />
               <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{PRIORITY_LABEL[task.priority] || task.priority}</span>
-              {(task.isIssuer || role === "PPS_ADMIN") && task.status !== "COMPLETED" && task.recordState !== "CANCELLED" && !editing && (
-                <button
-                  onClick={function () {
-                    setEditing({
-                      title: task.title, description: task.description, priority: task.priority,
-                      dueDate: task.dueDate || "", dueTime: task.dueTime || "",
-                      relatedProjectId: task.relatedProjectId || "",
-                    });
-                  }}
-                  className="ml-auto rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-bold text-slate-700"
-                >
-                  Sunting arahan
-                </button>
+              {!editing && (canEditHeader || canDelegate) && (
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {canDelegate && (
+                    <button
+                      type="button"
+                      onClick={function () { setDelegateOpen(!delegateOpen); setError(""); }}
+                      className={"rounded-lg border px-2 py-1 text-[10px] font-bold " + (delegateOpen ? "border-cobalt bg-cobalt text-white" : "border-cobalt bg-white text-cobalt")}
+                    >
+                      Delegasi
+                    </button>
+                  )}
+                  {canEditHeader && (
+                    <button
+                      type="button"
+                      onClick={function () {
+                        setEditing({
+                          title: task.title, description: task.description, priority: task.priority,
+                          dueDate: task.dueDate || "", dueTime: task.dueTime || "",
+                          relatedProjectId: task.relatedProjectId || "",
+                        });
+                      }}
+                      className="rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-bold text-slate-700"
+                    >
+                      Sunting arahan
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             {editing ? (
@@ -3459,6 +3481,56 @@
                 <p className="text-[10px] text-slate-500">{task.assignment ? task.assignment.recipientPosition : ""}</p>
               </div>
             </div>
+
+
+            {delegateOpen && (
+              <form
+                className="mt-3 space-y-3 rounded-xl border border-cobalt/30 bg-blue-50/60 p-3"
+                onSubmit={async function (event) {
+                  event.preventDefault();
+                  if (!delegateTo) return;
+                  setDelegateBusy(true); setError("");
+                  try {
+                    await callServer("delegateOperationalTask", {
+                      taskId: task.taskId,
+                      expectedVersion: Number(task.version),
+                      toAppointmentId: delegateTo,
+                      note: delegateNote,
+                    });
+                    setDelegateTo(""); setDelegateNote(""); setDelegateOpen(false);
+                    await onRefresh();
+                  } catch (err) { setError(friendlyError(err.message)); }
+                  finally { setDelegateBusy(false); }
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold">Delegasi tugasan</h3>
+                  <button type="button" onClick={function () { setDelegateOpen(false); }} className="text-[10px] font-bold text-slate-500">Tutup</button>
+                </div>
+                <p className="text-[11px] text-slate-600">Pilih staf di bawah <strong>{task.assignment ? task.assignment.recipientName : "penerima"}</strong> untuk mengambil alih tugasan ini. Pemberi arahan dan penerima terlibat akan dimaklumkan.</p>
+                {delegateOptions.length ? (
+                  <>
+                    <Field label="Staf di bawah" required>
+                      <select value={delegateTo} onChange={function (e) { setDelegateTo(e.target.value); }} className="field" required>
+                        <option value="">— pilih staf —</option>
+                        {delegateOptions.map(function (option) {
+                          return <option key={option.appointmentId} value={option.appointmentId}>{option.name}{option.position ? " — " + option.position : ""}{option.department ? " (" + option.department + ")" : ""}</option>;
+                        })}
+                      </select>
+                    </Field>
+                    <Field label="Nota delegasi (pilihan)">
+                      <input value={delegateNote} onChange={function (e) { setDelegateNote(e.target.value); }} placeholder="Contoh: Sila uruskan tugasan ini" className="field" />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={function () { setDelegateOpen(false); }} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600">Batal</button>
+                      <button disabled={delegateBusy || !delegateTo} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{delegateBusy ? "Mendelegasikan..." : "Delegasikan tugas"}</button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="rounded-lg bg-white p-2 text-[11px] text-slate-500">Tiada staf di bawah {task.assignment ? task.assignment.recipientName : "penerima"} dalam carta organisasi.</p>
+                )}
+              </form>
+            )}
 
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <Detail label="Tarikh arahan" value={monthLabel(parseDate(task.issuedAt))} />
