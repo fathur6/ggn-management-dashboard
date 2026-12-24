@@ -82,6 +82,8 @@
       html:not(.dark) .overdue-badge.is-overdue { color: #be123c; }
       html.dark .overdue-badge { color: #ffffff; }
       html.dark .overdue-badge.is-overdue { background: #e11d48; color: #ffffff; }
+      .ggn-leave-calendar-embed { width: 100%; border-radius: 16px; overflow: hidden; background: #eff3f7; }
+      .ggn-leave-calendar-embed iframe { display: block; width: 100%; min-height: 680px; border: 0; background: #eff3f7; }
 
       [role="dialog"]:focus { outline: none; }
       @media (max-width: 767px) {
@@ -1274,6 +1276,8 @@
        * ------------------------------------------------------------------ */
       function CalendarView({ legacy, tasks, milestones, onOpenOrgTask }) {
         const [opsTasks, setOpsTasks] = useState([]);
+        const [leaveCalendarUrl, setLeaveCalendarUrl] = useState("");
+        const leaveFrameRef = useRef(null);
         useEffect(function () {
           let alive = true;
           callServer("getOperationalTasks", { includeCompleted: true })
@@ -1281,6 +1285,26 @@
             .catch(function () { /* module not enabled yet */ });
           return function () { alive = false; };
         }, []);
+        useEffect(function () {
+          let alive = true;
+          callServer("getLeaveCalendarEmbedUrl")
+            .then(function (url) { if (alive && typeof url === "string") setLeaveCalendarUrl(url); })
+            .catch(function () { /* optional embed */ });
+          return function () { alive = false; };
+        }, []);
+        useEffect(function () {
+          if (!leaveCalendarUrl) return undefined;
+          const onMessage = function (event) {
+            const frame = leaveFrameRef.current;
+            if (!frame || event.source !== frame.contentWindow) return;
+            const data = event.data || {};
+            if (data.type === "ggn-leave-calendar-height" && data.height) {
+              frame.style.height = Math.max(620, Math.min(1400, Number(data.height) || 0)) + "px";
+            }
+          };
+          window.addEventListener("message", onMessage);
+          return function () { window.removeEventListener("message", onMessage); };
+        }, [leaveCalendarUrl]);
         const [cursor, setCursor] = useState(startOfMonth(new Date()));
         const [selected, setSelected] = useState(new Date());
 
@@ -1335,6 +1359,7 @@
         const toneClass = { amber: "bg-amber", mint: "bg-mint", cobalt: "bg-cobalt", violet: "bg-violet-500" };
 
         return (
+          <>
           <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
             <Card
               title={cursor.toLocaleDateString("ms-MY", { month: "long", year: "numeric" })}
@@ -1427,6 +1452,31 @@
               </Card>
             </div>
           </div>
+          {leaveCalendarUrl && (
+            <Card
+              title="Kalendar Cuti PPS"
+              className="mt-4"
+              action={(
+                <a href={leaveCalendarUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-cobalt underline">
+                  Buka Kalendar Cuti dalam tab baharu
+                </a>
+              )}
+            >
+              <p className="mb-3 text-[11px] text-slate-500">Paparan baca sahaja daripada GGN Leave Tracking menggunakan sesi Google Workspace yang sama.</p>
+              <section className="ggn-leave-calendar-embed">
+                <iframe
+                  id="ggn-leave-calendar-frame"
+                  ref={leaveFrameRef}
+                  src={leaveCalendarUrl}
+                  title="Kalendar Cuti PPS"
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="fullscreen"
+                />
+              </section>
+            </Card>
+          )}
+          </>
         );
       }
 

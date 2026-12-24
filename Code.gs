@@ -103,6 +103,21 @@ function doGet(event) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
+/**
+ * Read-only Leave Calendar embed URL (GGN Leave Tracking) from the private
+ * Script Property LEAVE_CALENDAR_EMBED_URL. Never hardcode the deployment
+ * URL or ID in source code.
+ */
+function getLeaveCalendarEmbedUrl() {
+  orgIdentity_();
+  let base = PropertiesService.getScriptProperties().getProperty('LEAVE_CALENDAR_EMBED_URL');
+  if (!base) return '';
+  base = String(base).trim();
+  if (!base || !/^https:\/\//i.test(base)) return '';
+  if (base.indexOf('embed=calendar') !== -1) return base;
+  return base + (base.indexOf('?') === -1 ? '?' : '&') + 'embed=calendar&lang=my';
+}
+
 function renderAccessDenied_(access) {
   const deploymentUrl = ScriptApp.getService().getUrl();
   const template = HtmlService.createTemplateFromFile('AccessDenied');

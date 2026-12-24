@@ -468,6 +468,27 @@ quick links to the main app and the PPS portal.
   `isDelegate`, multiple rows created with note/checklist snapshot, original
   assignment untouched, notifications/history emitted.
 
+## GGN Leave Tracking calendar embed (v62)
+
+- Kalendar view now includes a second card **Kalendar Cuti PPS** embedding the
+  read-only GGN Leave Tracking calendar (`embed=calendar&lang=my`) via iframe.
+- Server: `getLeaveCalendarEmbedUrl()` reads private Script Property
+  `LEAVE_CALENDAR_EMBED_URL` (never hardcoded in source/docs), ensures active
+  workspace identity, requires https, and appends `embed=calendar&lang=my`
+  when missing. Property configured in production privately.
+- Client (`CalendarView`): fetches URL via `callServer("getLeaveCalendarEmbedUrl")`,
+  renders responsive iframe `id="ggn-leave-calendar-frame"` `title="Kalendar Cuti PPS"`
+  `loading="lazy"` `referrerPolicy="strict-origin-when-cross-origin"` `allow="fullscreen"`
+  inside `.ggn-leave-calendar-embed` (min-height 680px), plus fallback link
+  **Buka Kalendar Cuti dalam tab baharu** with the same configured URL.
+- Auto-height: `message` listener validates `event.source === iframe.contentWindow`
+  and `event.data.type === 'ggn-leave-calendar-height'`, clamps height 620–1400.
+- Static checks: `node scripts/check-leave-calendar-embed.js` (11 checks:
+  config source, iframe attributes, fallback, height listener, no hardcoded URL).
+  `scripts/**` added to `.claspignore` so the check is not pushed.
+- Access remains layered: parent module requires active workspace session and
+  the Leave Tracking embed enforces its own `Users_Roles` VIEW_CALENDAR.
+
 ## Overdue badge colours on position cards (v60)
 
 Static `.overdue-badge` CSS replaces dynamic Tailwind rose classes (the CDN
