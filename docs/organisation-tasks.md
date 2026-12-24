@@ -488,6 +488,15 @@ quick links to the main app and the PPS portal.
   `scripts/**` added to `.claspignore` so the check is not pushed.
 - Access remains layered: parent module requires active workspace session and
   the Leave Tracking embed enforces its own `Users_Roles` VIEW_CALENDAR.
+- **Live verification note (2026-12-24):** the card renders and the fallback
+  new-tab link loads the Leave Calendar correctly. In the Chrome work profile
+  the nested iframe itself returned Google 401 (the iframe request to
+  `script.google.com` was treated as cross-site and redirected to
+  ServiceLogin, so the Workspace session cookie was not sent inside another
+  Apps Script web app's googleusercontent frame). The iframe integration
+  remains per guide and works where third-party cookies are allowed; users
+  whose browser blocks them can use the fallback link. No anonymous proxy or
+  auth bypass was added.
 
 ## Overdue badge colours on position cards (v60)
 
