@@ -475,8 +475,8 @@ JIT did not generate `bg-rose-600`/`text-rose-700` for the dynamically
 rendered cards, leaving non-zero overdue text white without a box and zero
 badges transparent-inherited in light mode):
 
-- **Light theme:** `0 tertunggak` = white text, no box; non-zero = red text
-  (`#be123c`), no box.
+- **Light theme:** `0 tertunggak` = black text (`#111827`), no box; non-zero
+  = red text (`#be123c`), no box. (v61 changed zero from white to black.)
 - **Dark theme:** `0 tertunggak` = white text, no box; non-zero = red box
   (`#e11d48`) with white text.
 - Applied to position cards in both the main app and `board.html`.
