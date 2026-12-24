@@ -525,8 +525,9 @@ quick links to the main app and the PPS portal.
   (typical of Google 401/ServiceLogin when third-party cookies are blocked),
   the iframe is replaced by an amber help card. The card explains the usual
   causes (cookie pihak ketiga / akaun belum dibenarkan) and offers:
-  **Benarkan Cookie Pihak Ketiga** (opens step-by-step instructions and copies
-  `chrome://settings/content/cookies` to clipboard), **Cuba Muat Semula**
+  **Benarkan Cookie Pihak Ketiga** (opens step-by-step instructions and
+  attempts to copy `chrome://settings/content/cookies` via the Clipboard API
+  with `execCommand('copy')` fallback), **Cuba Muat Semula**
   (remounts the iframe and restarts detection), and **Buka dalam tab baharu**
   (fallback URL). A valid height message cancels the timer and clears the
   failure state. This is a graceful degradation only: no cookies or browser
