@@ -1285,11 +1285,34 @@
           setLeaveHelpOpen(false);
           setLeaveCopied(false);
         };
+        const copyLeaveSettingsUrl = function () {
+          const url = "chrome://settings/content/cookies";
+          const markCopied = function () { setLeaveCopied(true); };
+          const fallback = function () {
+            try {
+              const box = document.createElement("textarea");
+              box.value = url;
+              box.setAttribute("readonly", "");
+              box.style.position = "fixed";
+              box.style.opacity = "0";
+              document.body.appendChild(box);
+              box.select();
+              const ok = document.execCommand("copy");
+              document.body.removeChild(box);
+              if (ok) markCopied();
+            } catch (error) { /* copy unavailable */ }
+          };
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url).then(markCopied).catch(fallback);
+              return;
+            }
+          } catch (error) { /* clipboard unavailable */ }
+          fallback();
+        };
         const openLeaveCookieHelp = function () {
           setLeaveHelpOpen(true);
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText("chrome://settings/content/cookies").then(function () { setLeaveCopied(true); }).catch(function () {});
-          } catch (error) { /* clipboard unavailable */ }
+          copyLeaveSettingsUrl();
         };
 
         return (
@@ -1426,8 +1449,8 @@
                             <li>Kembali ke halaman ini dan klik <strong>Cuba Muat Semula</strong>.</li>
                           </ol>
                           <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={function () { try { window.open("chrome://settings/content/cookies", "_blank"); } catch (error) {} try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText("chrome://settings/content/cookies").then(function () { setLeaveCopied(true); }).catch(function () {}); } catch (error) {} }} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Buka / Salin URL Tetapan</button>
-                            <span className="text-[11px] text-slate-500">{leaveCopied ? "URL tetapan disalin — tampal di bar alamat pelayar." : "Jika butang tidak membuka tetapan, URL disalin untuk tampal di bar alamat."}</span>
+                            <button type="button" onClick={function () { try { window.open("chrome://settings/content/cookies", "_blank"); } catch (error) {} copyLeaveSettingsUrl(); }} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Buka / Salin URL Tetapan</button>
+                            <span className="text-[11px] text-slate-500">{leaveCopied ? "URL tetapan disalin — tampal di bar alamat pelayar." : "Klik butang untuk menyalin URL, atau taip URL di atas di bar alamat."}</span>
                           </div>
                         </div>
                       )}
