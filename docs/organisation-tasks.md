@@ -468,6 +468,19 @@ quick links to the main app and the PPS portal.
   `isDelegate`, multiple rows created with note/checklist snapshot, original
   assignment untouched, notifications/history emitted.
 
+## Overdue badge colours on position cards (v60)
+
+Static `.overdue-badge` CSS replaces dynamic Tailwind rose classes (the CDN
+JIT did not generate `bg-rose-600`/`text-rose-700` for the dynamically
+rendered cards, leaving non-zero overdue text white without a box and zero
+badges transparent-inherited in light mode):
+
+- **Light theme:** `0 tertunggak` = white text, no box; non-zero = red text
+  (`#be123c`), no box.
+- **Dark theme:** `0 tertunggak` = white text, no box; non-zero = red box
+  (`#e11d48`) with white text.
+- Applied to position cards in both the main app and `board.html`.
+
 ## Department header bar (v30)
 
 Every department header in both the board and the main Organisasi tab carries a
