@@ -82,8 +82,8 @@
       html:not(.dark) .overdue-badge.is-overdue { color: #be123c; }
       html.dark .overdue-badge { color: #ffffff; }
       html.dark .overdue-badge.is-overdue { background: #e11d48; color: #ffffff; }
-      .ggn-leave-calendar-embed { width: 100%; border-radius: 16px; overflow: hidden; background: #eff3f7; }
-      .ggn-leave-calendar-embed iframe { display: block; width: 100%; min-height: 680px; border: 0; background: #eff3f7; }
+      .ggn-leave-calendar-embed { position: relative; width: 100%; border-radius: 16px; overflow: hidden; background: #eff3f7; }
+      .ggn-leave-calendar-embed iframe { display: block; border: 0; background: #eff3f7; transform-origin: top left; }
 
       [role="dialog"]:focus { outline: none; }
       @media (max-width: 767px) {
@@ -1277,7 +1277,11 @@
       function CalendarView({ legacy, tasks, milestones, onOpenOrgTask }) {
         const [opsTasks, setOpsTasks] = useState([]);
         const [leaveCalendarUrl, setLeaveCalendarUrl] = useState("");
+        const [leaveContentHeight, setLeaveContentHeight] = useState(680);
+        const [leaveEmbedWidth, setLeaveEmbedWidth] = useState(1280);
+        const [leaveEmbedScale, setLeaveEmbedScale] = useState(1);
         const leaveFrameRef = useRef(null);
+        const leaveEmbedRef = useRef(null);
         useEffect(function () {
           let alive = true;
           callServer("getOperationalTasks", { includeCompleted: true })
@@ -1299,11 +1303,38 @@
             if (!frame || event.source !== frame.contentWindow) return;
             const data = event.data || {};
             if (data.type === "ggn-leave-calendar-height" && data.height) {
-              frame.style.height = Math.max(620, Math.min(1400, Number(data.height) || 0)) + "px";
+              setLeaveContentHeight(Math.max(320, Math.min(1400, Number(data.height) || 0)));
             }
           };
           window.addEventListener("message", onMessage);
           return function () { window.removeEventListener("message", onMessage); };
+        }, [leaveCalendarUrl]);
+        useEffect(function () {
+          if (!leaveCalendarUrl) return undefined;
+          const measure = function () {
+            const container = leaveEmbedRef.current;
+            if (!container) return;
+            const width = container.clientWidth || 0;
+            if (!width) return;
+            if (width > 1280) {
+              setLeaveEmbedWidth(1280);
+              setLeaveEmbedScale(width / 1280);
+            } else {
+              setLeaveEmbedWidth(width);
+              setLeaveEmbedScale(1);
+            }
+          };
+          measure();
+          window.addEventListener("resize", measure);
+          let observer = null;
+          if (typeof ResizeObserver !== "undefined") {
+            observer = new ResizeObserver(measure);
+            observer.observe(leaveEmbedRef.current);
+          }
+          return function () {
+            window.removeEventListener("resize", measure);
+            if (observer) observer.disconnect();
+          };
         }, [leaveCalendarUrl]);
         const [cursor, setCursor] = useState(startOfMonth(new Date()));
         const [selected, setSelected] = useState(new Date());
@@ -1463,7 +1494,11 @@
               )}
             >
               <p className="mb-3 text-[11px] text-slate-500">Paparan baca sahaja daripada GGN Leave Tracking menggunakan sesi Google Workspace yang sama. Jika kalendar tidak dipaparkan dalam pelayar ini, gunakan pautan buka dalam tab baharu di atas.</p>
-              <section className="ggn-leave-calendar-embed">
+              <section
+                ref={leaveEmbedRef}
+                className="ggn-leave-calendar-embed"
+                style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
+              >
                 <iframe
                   id="ggn-leave-calendar-frame"
                   ref={leaveFrameRef}
@@ -1472,6 +1507,11 @@
                   loading="lazy"
                   referrerPolicy="strict-origin-when-cross-origin"
                   allow="fullscreen"
+                  style={{
+                    width: leaveEmbedWidth + "px",
+                    height: leaveContentHeight + "px",
+                    transform: "scale(" + leaveEmbedScale + ")",
+                  }}
                 />
               </section>
             </Card>

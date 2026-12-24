@@ -481,8 +481,16 @@ quick links to the main app and the PPS portal.
   `loading="lazy"` `referrerPolicy="strict-origin-when-cross-origin"` `allow="fullscreen"`
   inside `.ggn-leave-calendar-embed` (min-height 680px), plus fallback link
   **Buka Kalendar Cuti dalam tab baharu** with the same configured URL.
-- Auto-height: `message` listener validates `event.source === iframe.contentWindow`
-  and `event.data.type === 'ggn-leave-calendar-height'`, clamps height 620–1400.
+- Auto-height & fill-card scaling (v64): `message` listener validates
+  `event.source === iframe.contentWindow` and
+  `event.data.type === 'ggn-leave-calendar-height'`, clamps height 320–1400
+  (lowered from 620 so the 5-week calendar's natural ~515px height does not
+  leave a grey strip at the bottom). Because the embed's own `.calendar-card`
+  is capped at `max-width:1280px` while our card inner width is ~1432px, the
+  iframe viewport is fixed at 1280px and CSS-transform scaled by
+  `containerWidth / 1280` (with wrapper height = contentHeight × scale), so
+  the calendar enlarges to fill the full grey area horizontally and vertically.
+  On narrower containers (<1280px) width follows container and scale is 1.
 - Static checks: `node scripts/check-leave-calendar-embed.js` (11 checks:
   config source, iframe attributes, fallback, height listener, no hardcoded URL).
   `scripts/**` added to `.claspignore` so the check is not pushed.

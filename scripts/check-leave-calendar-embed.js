@@ -29,8 +29,8 @@ check('iframe uses lazy loading and safe referrer policy',
   /loading="lazy"/.test(index) && /referrerPolicy="strict-origin-when-cross-origin"/.test(index));
 check('fallback new-tab link uses configured URL',
   /Buka Kalendar Cuti dalam tab baharu/.test(index) && /href=\{leaveCalendarUrl\}/.test(index));
-check('auto-height message listener clamps 620..1400',
-  /ggn-leave-calendar-height/.test(index) && /Math\.max\(620, Math\.min\(1400/.test(index));
+check('auto-height message listener clamps 320..1400 and scales iframe to fill card',
+  /ggn-leave-calendar-height/.test(index) && /Math\.max\(320, Math\.min\(1400/.test(index) && /leaveEmbedScale/.test(index) && /width > 1280/.test(index));
 check('no hardcoded Leave Tracking embed URL/ID in source',
   !/script\.google\.com\/macros\/s\/AKfycb[A-Za-z0-9_-]+\/exec\?embed=calendar/.test(code + '\n' + index) &&
   !/AKfycbzVYUy8GYxQT4dfKbwrzo8E4BuqKKhuYJdpyjrcfH7Xk6Wa6gUfM86v8ICJ2S0xF28Uow/.test(code + '\n' + index));
