@@ -1282,6 +1282,10 @@
         const [leaveEmbedScale, setLeaveEmbedScale] = useState(1);
         const leaveFrameRef = useRef(null);
         const leaveEmbedRef = useRef(null);
+        const leaveHeightRef = useRef(680);
+        const leaveMeasuringRef = useRef(false);
+        const leaveSuppressRef = useRef(0);
+        const leaveMeasureTimerRef = useRef(null);
         useEffect(function () {
           let alive = true;
           callServer("getOperationalTasks", { includeCompleted: true })
@@ -1302,12 +1306,37 @@
             const frame = leaveFrameRef.current;
             if (!frame || event.source !== frame.contentWindow) return;
             const data = event.data || {};
-            if (data.type === "ggn-leave-calendar-height" && data.height) {
-              setLeaveContentHeight(Math.max(320, Math.min(1400, Number(data.height) || 0)));
-            }
+            if (data.type !== "ggn-leave-calendar-height" || !data.height) return;
+            const nextHeight = Math.max(320, Math.min(1400, Number(data.height) || 0));
+            if (Date.now() < leaveSuppressRef.current) return;
+            const applyHeight = function (value) {
+              if (leaveMeasureTimerRef.current) {
+                clearTimeout(leaveMeasureTimerRef.current);
+                leaveMeasureTimerRef.current = null;
+              }
+              leaveHeightRef.current = value;
+              leaveSuppressRef.current = Date.now() + 250;
+              leaveMeasuringRef.current = false;
+              setLeaveContentHeight(value);
+            };
+            if (leaveMeasuringRef.current) { applyHeight(nextHeight); return; }
+            if (Math.abs(nextHeight - leaveHeightRef.current) > 1) { applyHeight(nextHeight); return; }
+            // scrollHeight cannot report less than the iframe's current height;
+            // shrink viewport briefly to remeasure the true calendar height.
+            leaveMeasuringRef.current = true;
+            frame.style.height = "120px";
+            leaveMeasureTimerRef.current = setTimeout(function () {
+              if (leaveMeasuringRef.current && leaveFrameRef.current) {
+                leaveMeasuringRef.current = false;
+                leaveFrameRef.current.style.height = leaveHeightRef.current + "px";
+              }
+            }, 800);
           };
           window.addEventListener("message", onMessage);
-          return function () { window.removeEventListener("message", onMessage); };
+          return function () {
+            window.removeEventListener("message", onMessage);
+            if (leaveMeasureTimerRef.current) clearTimeout(leaveMeasureTimerRef.current);
+          };
         }, [leaveCalendarUrl]);
         useEffect(function () {
           if (!leaveCalendarUrl) return undefined;
