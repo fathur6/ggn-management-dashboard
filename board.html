@@ -61,6 +61,8 @@
       html:not(.dark) .overdue-badge.is-overdue { color: #be123c; }
       html.dark .overdue-badge { color: #ffffff; }
       html.dark .overdue-badge.is-overdue { background: #e11d48; color: #ffffff; }
+      .ggn-leave-calendar-embed { position: relative; width: 100%; border-radius: 16px; overflow: hidden; background: #eff3f7; }
+      .ggn-leave-calendar-embed iframe { display: block; border: 0; background: #eff3f7; transform-origin: top left; }
 
 
     </style>
@@ -1082,6 +1084,16 @@
         const [detail, setDetail] = useState(null);
         const [expandedDepts, setExpandedDepts] = useState(null);
         const [projects, setProjects] = useState([]);
+        const [leaveCalendarUrl, setLeaveCalendarUrl] = useState("");
+        const [leaveContentHeight, setLeaveContentHeight] = useState(680);
+        const [leaveEmbedWidth, setLeaveEmbedWidth] = useState(1280);
+        const [leaveEmbedScale, setLeaveEmbedScale] = useState(1);
+        const leaveFrameRef = useRef(null);
+        const leaveEmbedRef = useRef(null);
+        const leaveHeightRef = useRef(680);
+        const leaveMeasuringRef = useRef(false);
+        const leaveSuppressRef = useRef(0);
+        const leaveMeasureTimerRef = useRef(null);
 
         const load = async function () {
           try {
@@ -1107,6 +1119,76 @@
           const clock = setInterval(function () { setNow(new Date()); }, 30000);
           return function () { clearInterval(refresh); clearInterval(clock); };
         }, []);
+        useEffect(function () {
+          let alive = true;
+          callServer("getLeaveCalendarEmbedUrl")
+            .then(function (url) { if (alive && typeof url === "string") setLeaveCalendarUrl(url); })
+            .catch(function () { /* optional embed */ });
+          return function () { alive = false; };
+        }, []);
+        useEffect(function () {
+          if (!leaveCalendarUrl) return undefined;
+          const onMessage = function (event) {
+            const frame = leaveFrameRef.current;
+            if (!frame || event.source !== frame.contentWindow) return;
+            const data = event.data || {};
+            if (data.type !== "ggn-leave-calendar-height" || !data.height) return;
+            const nextHeight = Math.max(320, Math.min(1400, Number(data.height) || 0));
+            if (Date.now() < leaveSuppressRef.current) return;
+            const applyHeight = function (value) {
+              if (leaveMeasureTimerRef.current) {
+                clearTimeout(leaveMeasureTimerRef.current);
+                leaveMeasureTimerRef.current = null;
+              }
+              leaveHeightRef.current = value;
+              leaveSuppressRef.current = Date.now() + 250;
+              leaveMeasuringRef.current = false;
+              setLeaveContentHeight(value);
+            };
+            if (leaveMeasuringRef.current) { applyHeight(nextHeight); return; }
+            if (Math.abs(nextHeight - leaveHeightRef.current) > 1) { applyHeight(nextHeight); return; }
+            leaveMeasuringRef.current = true;
+            frame.style.height = "120px";
+            leaveMeasureTimerRef.current = setTimeout(function () {
+              if (leaveMeasuringRef.current && leaveFrameRef.current) {
+                leaveMeasuringRef.current = false;
+                leaveFrameRef.current.style.height = leaveHeightRef.current + "px";
+              }
+            }, 800);
+          };
+          window.addEventListener("message", onMessage);
+          return function () {
+            window.removeEventListener("message", onMessage);
+            if (leaveMeasureTimerRef.current) clearTimeout(leaveMeasureTimerRef.current);
+          };
+        }, [leaveCalendarUrl]);
+        useEffect(function () {
+          if (!leaveCalendarUrl) return undefined;
+          const measure = function () {
+            const container = leaveEmbedRef.current;
+            if (!container) return;
+            const width = container.clientWidth || 0;
+            if (!width) return;
+            if (width > 1280) {
+              setLeaveEmbedWidth(1280);
+              setLeaveEmbedScale(width / 1280);
+            } else {
+              setLeaveEmbedWidth(width);
+              setLeaveEmbedScale(1);
+            }
+          };
+          measure();
+          window.addEventListener("resize", measure);
+          let observer = null;
+          if (typeof ResizeObserver !== "undefined") {
+            observer = new ResizeObserver(measure);
+            observer.observe(leaveEmbedRef.current);
+          }
+          return function () {
+            window.removeEventListener("resize", measure);
+            if (observer) observer.disconnect();
+          };
+        }, [leaveCalendarUrl]);
 
         const positionsById = useMemo(function () {
           const map = {};
@@ -1279,6 +1361,37 @@
                   </section>
                 );
               })}
+              {leaveCalendarUrl && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold">Kalendar Cuti PPS</h2>
+                    <a href={leaveCalendarUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-cobalt underline">
+                      Buka Kalendar Cuti dalam tab baharu
+                    </a>
+                  </div>
+                  <p className="mb-3 text-[11px] text-slate-500">Paparan baca sahaja daripada GGN Leave Tracking menggunakan sesi Google Workspace yang sama. Jika kalendar tidak dipaparkan dalam pelayar ini, gunakan pautan buka dalam tab baharu di atas.</p>
+                  <section
+                    ref={leaveEmbedRef}
+                    className="ggn-leave-calendar-embed"
+                    style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
+                  >
+                    <iframe
+                      id="ggn-leave-calendar-frame"
+                      ref={leaveFrameRef}
+                      src={leaveCalendarUrl}
+                      title="Kalendar Cuti PPS"
+                      loading="lazy"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allow="fullscreen"
+                      style={{
+                        width: leaveEmbedWidth + "px",
+                        height: leaveContentHeight + "px",
+                        transform: "scale(" + leaveEmbedScale + ")",
+                      }}
+                    />
+                  </section>
+                </section>
+              )}
               <p className="text-center text-[11px] text-slate-400">
                 Papan automatik · baca sahaja · <a className="underline" href="?view=org">buka aplikasi penuh</a>
               </p>
