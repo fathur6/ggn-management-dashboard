@@ -519,6 +519,21 @@ quick links to the main app and the PPS portal.
   remains per guide and works where third-party cookies are allowed; users
   whose browser blocks them can use the fallback link. No anonymous proxy or
   auth bypass was added.
+- **Blocked-embed fallback & 401 guidance (v67):** both `index.html`
+  (`CalendarView`) and `board.html` watch the iframe `onLoad`; if the embed
+  does not post its `ggn-leave-calendar-height` message within 12 seconds
+  (typical of Google 401/ServiceLogin when third-party cookies are blocked),
+  the iframe is replaced by an amber help card. The card explains the usual
+  causes (cookie pihak ketiga / akaun belum dibenarkan) and offers:
+  **Benarkan Cookie Pihak Ketiga** (opens step-by-step instructions and copies
+  `chrome://settings/content/cookies` to clipboard), **Cuba Muat Semula**
+  (remounts the iframe and restarts detection), and **Buka dalam tab baharu**
+  (fallback URL). A valid height message cancels the timer and clears the
+  failure state. This is a graceful degradation only: no cookies or browser
+  settings are changed programmatically and no proxy/auth bypass is added.
+  Static checks now 19 (adds failure-UI assertions for both pages). Live
+  harness check (2026-12-25): after 12s without height message, the board
+  card switched to the help UI and the guidance panel/button worked.
 
 ## Overdue badge colours on position cards (v60)
 

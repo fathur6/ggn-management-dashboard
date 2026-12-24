@@ -28,6 +28,7 @@ check('server exposes getLeaveCalendarEmbedUrl()',
   check(name + ': iframe uses lazy loading and safe referrer policy', /loading="lazy"/.test(html) && /referrerPolicy="strict-origin-when-cross-origin"/.test(html));
   check(name + ': fallback new-tab link uses configured URL', /Buka Kalendar Cuti dalam tab baharu/.test(html) && /href=\{leaveCalendarUrl\}/.test(html));
   check(name + ': auto-height clamp + fill-card scale', /ggn-leave-calendar-height/.test(html) && /Math\.max\(320, Math\.min\(1400/.test(html) && /leaveEmbedScale/.test(html) && /width > 1280/.test(html));
+  check(name + ': detects blocked embed and shows third-party cookie help', /leaveFailed/.test(html) && /onLoad=\{startLeaveLoadWatch\}/.test(html) && /setLeaveFailed\(true\)/.test(html) && /Benarkan Cookie Pihak Ketiga/.test(html) && /chrome:\/\/settings\/content\/cookies/.test(html) && /retryLeaveEmbed/.test(html) && /Buka dalam tab baharu/.test(html));
 });
 check('no hardcoded Leave Tracking embed URL/ID in source',
   !/script\.google\.com\/macros\/s\/AKfycb[A-Za-z0-9_-]+\/exec\?embed=calendar/.test(code + '\n' + index + '\n' + board) &&

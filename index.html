@@ -1286,6 +1286,11 @@
         const leaveMeasuringRef = useRef(false);
         const leaveSuppressRef = useRef(0);
         const leaveMeasureTimerRef = useRef(null);
+        const [leaveFailed, setLeaveFailed] = useState(false);
+        const [leaveHelpOpen, setLeaveHelpOpen] = useState(false);
+        const [leaveCopied, setLeaveCopied] = useState(false);
+        const leaveLoadedRef = useRef(false);
+        const leaveLoadTimerRef = useRef(null);
         useEffect(function () {
           let alive = true;
           callServer("getOperationalTasks", { includeCompleted: true })
@@ -1296,7 +1301,13 @@
         useEffect(function () {
           let alive = true;
           callServer("getLeaveCalendarEmbedUrl")
-            .then(function (url) { if (alive && typeof url === "string") setLeaveCalendarUrl(url); })
+            .then(function (url) {
+              if (alive && typeof url === "string") {
+                leaveLoadedRef.current = false;
+                setLeaveFailed(false);
+                setLeaveCalendarUrl(url);
+              }
+            })
             .catch(function () { /* optional embed */ });
           return function () { alive = false; };
         }, []);
@@ -1307,6 +1318,12 @@
             if (!frame || event.source !== frame.contentWindow) return;
             const data = event.data || {};
             if (data.type !== "ggn-leave-calendar-height" || !data.height) return;
+            leaveLoadedRef.current = true;
+            if (leaveLoadTimerRef.current) {
+              clearTimeout(leaveLoadTimerRef.current);
+              leaveLoadTimerRef.current = null;
+            }
+            setLeaveFailed(false);
             const nextHeight = Math.max(320, Math.min(1400, Number(data.height) || 0));
             if (Date.now() < leaveSuppressRef.current) return;
             const applyHeight = function (value) {
@@ -1336,6 +1353,7 @@
           return function () {
             window.removeEventListener("message", onMessage);
             if (leaveMeasureTimerRef.current) clearTimeout(leaveMeasureTimerRef.current);
+            if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
           };
         }, [leaveCalendarUrl]);
         useEffect(function () {
@@ -1417,6 +1435,26 @@
         const today = new Date();
 
         const toneClass = { amber: "bg-amber", mint: "bg-mint", cobalt: "bg-cobalt", violet: "bg-violet-500" };
+
+        const startLeaveLoadWatch = function () {
+          if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
+          leaveLoadTimerRef.current = setTimeout(function () {
+            if (!leaveLoadedRef.current) setLeaveFailed(true);
+          }, 12000);
+        };
+        const retryLeaveEmbed = function () {
+          leaveLoadedRef.current = false;
+          if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
+          setLeaveFailed(false);
+          setLeaveHelpOpen(false);
+          setLeaveCopied(false);
+        };
+        const openLeaveCookieHelp = function () {
+          setLeaveHelpOpen(true);
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText("chrome://settings/content/cookies").then(function () { setLeaveCopied(true); }).catch(function () {});
+          } catch (error) { /* clipboard unavailable */ }
+        };
 
         return (
           <>
@@ -1523,26 +1561,53 @@
               )}
             >
               <p className="mb-3 text-[11px] text-slate-500">Paparan baca sahaja daripada GGN Leave Tracking menggunakan sesi Google Workspace yang sama. Jika kalendar tidak dipaparkan dalam pelayar ini, gunakan pautan buka dalam tab baharu di atas.</p>
-              <section
-                ref={leaveEmbedRef}
-                className="ggn-leave-calendar-embed"
-                style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
-              >
-                <iframe
-                  id="ggn-leave-calendar-frame"
-                  ref={leaveFrameRef}
-                  src={leaveCalendarUrl}
-                  title="Kalendar Cuti PPS"
-                  loading="lazy"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allow="fullscreen"
-                  style={{
-                    width: leaveEmbedWidth + "px",
-                    height: leaveContentHeight + "px",
-                    transform: "scale(" + leaveEmbedScale + ")",
-                  }}
-                />
-              </section>
+              {leaveFailed ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="font-bold">Kalendar tidak dapat dipaparkan.</p>
+                  <p className="mt-1 text-xs leading-5">Punca biasa: pelayar menyekat cookie pihak ketiga (ralat 401), atau akaun anda belum dibenarkan dalam GGN Leave Tracking.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={openLeaveCookieHelp} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white">Benarkan Cookie Pihak Ketiga</button>
+                    <button type="button" onClick={retryLeaveEmbed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Cuba Muat Semula</button>
+                    <a href={leaveCalendarUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Buka dalam tab baharu</a>
+                  </div>
+                  {leaveHelpOpen && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700">
+                      <p className="font-bold">Cara benarkan cookie pihak ketiga (Chrome / Comet / Edge):</p>
+                      <ol className="mt-1 list-decimal space-y-1 pl-4">
+                        <li>Buka <code className="rounded bg-slate-100 px-1">chrome://settings/content/cookies</code> di tab baharu, atau klik ikon kunci/tetapan di kiri bar alamat → <strong>Cookies dan data tapak</strong>.</li>
+                        <li>Di bahagian <strong>Tapak dibenarkan menggunakan cookie pihak ketiga</strong>, klik <strong>Tambah</strong>, masukkan <code className="rounded bg-slate-100 px-1">https://script.google.com</code>, kemudian simpan.</li>
+                        <li>Kembali ke halaman ini dan klik <strong>Cuba Muat Semula</strong>.</li>
+                      </ol>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={function () { try { window.open("chrome://settings/content/cookies", "_blank"); } catch (error) {} try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText("chrome://settings/content/cookies").then(function () { setLeaveCopied(true); }).catch(function () {}); } catch (error) {} }} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Buka / Salin URL Tetapan</button>
+                        <span className="text-[11px] text-slate-500">{leaveCopied ? "URL tetapan disalin — tampal di bar alamat pelayar." : "Jika butang tidak membuka tetapan, URL disalin untuk tampal di bar alamat."}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <section
+                  ref={leaveEmbedRef}
+                  className="ggn-leave-calendar-embed"
+                  style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
+                >
+                  <iframe
+                    id="ggn-leave-calendar-frame"
+                    ref={leaveFrameRef}
+                    src={leaveCalendarUrl}
+                    title="Kalendar Cuti PPS"
+                    loading="lazy"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="fullscreen"
+                    onLoad={startLeaveLoadWatch}
+                    style={{
+                      width: leaveEmbedWidth + "px",
+                      height: leaveContentHeight + "px",
+                      transform: "scale(" + leaveEmbedScale + ")",
+                    }}
+                  />
+                </section>
+              )}
             </Card>
           )}
           </>
