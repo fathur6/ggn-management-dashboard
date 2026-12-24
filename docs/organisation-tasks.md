@@ -499,8 +499,14 @@ quick links to the main app and the PPS portal.
   contentHeight × scale). This removes the grey strip under the calendar for
   5-week months and still shrinks when a month has fewer rows; an 800ms
   fallback restores the last height if no resize message arrives.
-- Static checks: `node scripts/check-leave-calendar-embed.js` (11 checks:
-  config source, iframe attributes, fallback, height listener, no hardcoded URL).
+- Board `?board=1` (v66): same **Kalendar Cuti PPS** card rendered at the bottom
+  of the organisation chart page below all department charts, using the same
+  config fetch, iframe contract, fallback link, width-fill scaling and auto-fit
+  height remeasure. Live check: wrapper width 1733px → iframe 1280px scaled
+  1.3539×.
+- Static checks: `node scripts/check-leave-calendar-embed.js` (now 17 checks
+  covering both `index.html` and `board.html`: config source, iframe
+  attributes, fallback, height listener/scaling, no hardcoded URL).
   `scripts/**` added to `.claspignore` so the check is not pushed.
 - Access remains layered: parent module requires active workspace session and
   the Leave Tracking embed enforces its own `Users_Roles` VIEW_CALENDAR.
