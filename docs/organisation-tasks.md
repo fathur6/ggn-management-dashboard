@@ -491,6 +491,14 @@ quick links to the main app and the PPS portal.
   `containerWidth / 1280` (with wrapper height = contentHeight × scale), so
   the calendar enlarges to fill the full grey area horizontally and vertically.
   On narrower containers (<1280px) width follows container and scale is 1.
+  **Height auto-fit (v65):** because the embed reports
+  `documentElement.scrollHeight` (which cannot be less than its own viewport
+  height), a height message equal to the current iframe height triggers a
+  brief viewport shrink to 120px; the embed's own resize listener re-reports
+  the true content height, which is then applied (wrapper height =
+  contentHeight × scale). This removes the grey strip under the calendar for
+  5-week months and still shrinks when a month has fewer rows; an 800ms
+  fallback restores the last height if no resize message arrives.
 - Static checks: `node scripts/check-leave-calendar-embed.js` (11 checks:
   config source, iframe attributes, fallback, height listener, no hardcoded URL).
   `scripts/**` added to `.claspignore` so the check is not pushed.
