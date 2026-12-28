@@ -282,11 +282,16 @@ bootstrap response (still written server-side). Payload dropped from ~171 KB to
   inline GGN·Pulse logo (`cid:pulseLogo`, resized JPEG stored in
   `assets/ggn-pulse-logo.jpg`):
   - **Quick Dashboard** → `https://go.ggnpps.workers.dev/task-dashboard`
-  - **Full Dashboard** → `https://go.ggnpps.workers.dev/ggn-tactical`
+  - **Full Dashboard** → `https://script.google.com/a/macros/unisza.edu.my/s/AKfycby9B2IOUFJeUyYcweNcyJCVLBpgeoGlvamA_VuDGvc3L8PWqMCHrFisseY6CynB3t8-/exec`
   - **GGN·Pulse Apps** → `https://ggn-task.netlify.app/`
   The plain-text fallback keeps the URLs on separate lines for text-only
   clients; the preview functions swap the cid for a data URI so the logo
   shows in the preview tab.
+  **Full Dashboard link update (v68, 2026-12-28):** `MODULE_EMAIL_LINKS_.full`
+  now points directly to the production Apps Script deployment
+  `/a/macros/unisza.edu.my/s/.../exec` (instead of the previous
+  `go.ggnpps.workers.dev/ggn-tactical` short link); applies to both HTML
+  button and plain-text fallback in all module emails.
 - **Weekly Dean report (v47)**: `sendWeeklyDeanReport(force)` runs every
   **Thursday 4:30 pm Asia/Kuala_Lumpur**
   (`onWeekDay(THURSDAY).atHour(16).nearMinute(30)`), sent **every week
