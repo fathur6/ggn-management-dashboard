@@ -823,10 +823,24 @@ Leave it unset to stay in-app only.
     showed second task only, empty position shows `Tiada rekod.`, full
     `getOrgModuleBootstrap` failure shows `Cuba lagi` and recovers, task form
     submit calls `createOperationalTask` then forced `getOrgModuleBootstrap`.
-  - **Pending deployment verification:** Apps Script runtime timing/Sheets
-    read counts for `getOrgModuleBootstrap` against the live spreadsheet, plus
-    live screenshots after `clasp push`/deploy (intentionally not run in this
-    change).
+  - **Deployed & live checked 2026-12-29 (@134):** commit `720c963` pushed to
+    `main`; `clasp push --force`; production deployment **@134**.
+    - `?view=org` loaded successfully (no `Cuba lagi` error); page ready in
+      ~14.6 s cold visit in the admin profile (Apps Script/Sheets cold start;
+      baseline @133 had still not completed after 12 s). Click → PositionDrawer
+      **31 ms** (another live run 14 ms), tabs Diterima/Dikeluarkan/Selesai
+      rendered; list populated for a position with a task.
+    - Revisit via Ringkasan → Organisasi & Tugasan: **48 ms**, no
+      `Memuatkan struktur organisasi...` and no extra org loading phase.
+    - Board `?board=1` loaded in the work profile: chart + **Kalendar Cuti
+      PPS** card ready; single `getOrgModuleBootstrap` call path (no sequential
+      bootstrap/tasks/projects calls).
+    - Live timings remain variable due to Apps Script cold start / Sheets
+      latency; repeated fresh reload measured 14.6–18.3 s wall time in the
+      browser while the in-session revisit stays instant via `orgMounted` +
+      `serverCache`. Mutation freshness was verified in the local harness
+      (`createOperationalTask` → forced `getOrgModuleBootstrap`); no production
+      task data was modified during live testing.
 
 ## Deployment
 
