@@ -100,6 +100,63 @@
         });
       }
 
+      const SERVER_CACHE_TTL_MS = 30000;
+      const serverCache = (function () {
+        const store = new Map();
+        const pending = new Map();
+        let version = 0;
+        function keyFor(name, args) {
+          return name + ":" + JSON.stringify(args === undefined ? [] : args);
+        }
+        function peek(name, args) {
+          const key = keyFor(name, args);
+          const entry = store.get(key);
+          if (!entry) return null;
+          if (entry.expiresAt <= Date.now()) { store.delete(key); return null; }
+          return entry.value;
+        }
+        function call(name, args, options) {
+          args = args || [];
+          options = options || {};
+          const key = keyFor(name, args);
+          if (pending.has(key)) return pending.get(key);
+          if (!options.force) {
+            const hit = peek(name, args);
+            if (hit !== null) return Promise.resolve(hit);
+          }
+          const startedAtVersion = version;
+          const request = callServer(name, ...args).then(function (result) {
+            if (pending.get(key) === request) pending.delete(key);
+            if (startedAtVersion === version && options.cache !== false) {
+              store.set(key, { value: result, expiresAt: Date.now() + (options.ttl || SERVER_CACHE_TTL_MS) });
+            }
+            return result;
+          }, function (error) {
+            if (pending.get(key) === request) pending.delete(key);
+            throw error;
+          });
+          pending.set(key, request);
+          return request;
+        }
+        function invalidate(prefix) {
+          version += 1;
+          if (!prefix) {
+            store.clear();
+            pending.clear();
+            return;
+          }
+          Array.from(store.keys()).forEach(function (key) { if (key.indexOf(prefix) === 0) store.delete(key); });
+          Array.from(pending.keys()).forEach(function (key) { if (key.indexOf(prefix) === 0) pending.delete(key); });
+        }
+        return {
+          call: call,
+          peek: peek,
+          invalidate: invalidate,
+          clear: function () { invalidate(); },
+          version: function () { return version; },
+        };
+      })();
+
       function isoToday() {
         return new Date().toISOString().slice(0, 10);
       }
@@ -1074,9 +1131,25 @@
         );
       }
 
+      function prepareBoardOrg(bootstrap) {
+        const layoutMap = {};
+        (bootstrap.nodeLayout || []).forEach(function (item) { layoutMap[item.nodeId] = item; });
+        const orgData = Object.assign({}, bootstrap, {
+          nodes: (bootstrap.nodes || []).map(function (node) { return Object.assign({}, node, layoutMap[node.nodeId] || {}); }),
+        });
+        delete orgData.tasks;
+        return { org: orgData, tasks: bootstrap.tasks || [] };
+      }
+
       function Board() {
-        const [org, setOrg] = useState(null);
-        const [tasks, setTasks] = useState([]);
+        const initialCachedRef = useRef(undefined);
+        if (initialCachedRef.current === undefined) {
+          const cached = serverCache.peek("getOrgModuleBootstrap", []);
+          initialCachedRef.current = cached ? prepareBoardOrg(cached) : null;
+        }
+        const initialBoot = initialCachedRef.current;
+        const [org, setOrg] = useState(initialBoot ? initialBoot.org : null);
+        const [tasks, setTasks] = useState(initialBoot ? initialBoot.tasks : []);
         const [updatedAt, setUpdatedAt] = useState(null);
         const [now, setNow] = useState(new Date());
         const [error, setError] = useState("");
@@ -1084,6 +1157,9 @@
         const [detail, setDetail] = useState(null);
         const [expandedDepts, setExpandedDepts] = useState(null);
         const [projects, setProjects] = useState([]);
+        const loadSeqRef = useRef(0);
+        const detailSeqRef = useRef(0);
+        const projectsPromiseRef = useRef(null);
         const [leaveCalendarUrl, setLeaveCalendarUrl] = useState("");
         const [leaveContentHeight, setLeaveContentHeight] = useState(680);
         const [leaveEmbedWidth, setLeaveEmbedWidth] = useState(1280);
@@ -1100,27 +1176,46 @@
         const leaveLoadedRef = useRef(false);
         const leaveLoadTimerRef = useRef(null);
 
-        const load = async function () {
+        const load = async function (options) {
+          options = options || {};
+          const seq = ++loadSeqRef.current;
           try {
-            const bootstrap = await callServer("getOrganisationBootstrap");
-            const list = await callServer("getOperationalTasks", { includeCompleted: true });
-            try { const options = await callServer("getProjectOptions"); setProjects(options.projects || []); } catch (e) {}
-            const layoutMap = {};
-            (bootstrap.nodeLayout || []).forEach(function (item) { layoutMap[item.nodeId] = item; });
-            bootstrap.nodes = (bootstrap.nodes || []).map(function (node) { return Object.assign({}, node, layoutMap[node.nodeId] || {}); });
-            setOrg(bootstrap);
-            setTasks(list.tasks || []);
+            const bootstrap = await serverCache.call("getOrgModuleBootstrap", [], {
+              force: !!options.force,
+              ttl: SERVER_CACHE_TTL_MS,
+            });
+            if (seq !== loadSeqRef.current) return;
+            const prepared = prepareBoardOrg(bootstrap);
+            setOrg(prepared.org);
+            setTasks(prepared.tasks);
             setUpdatedAt(new Date());
             setError("");
             window.dispatchEvent(new Event("org:refresh"));
           } catch (err) {
+            if (seq !== loadSeqRef.current) return;
             setError(err.message || String(err));
+            window.dispatchEvent(new Event("org:refresh"));
           }
+        };
+        const ensureProjects = function (force) {
+          if (projects.length && !force) return Promise.resolve({ projects: projects });
+          if (projectsPromiseRef.current && !force) return projectsPromiseRef.current;
+          const request = serverCache.call("getProjectOptions", [], { force: !!force, ttl: 300000 })
+            .then(function (options) {
+              setProjects(options.projects || []);
+              return options;
+            })
+            .catch(function () { return { projects: [] }; })
+            .finally(function () {
+              if (projectsPromiseRef.current === request) projectsPromiseRef.current = null;
+            });
+          projectsPromiseRef.current = request;
+          return request;
         };
 
         useEffect(function () {
           load();
-          const refresh = setInterval(load, 180000);
+          const refresh = setInterval(function () { load({ force: true }); }, 180000);
           const clock = setInterval(function () { setNow(new Date()); }, 30000);
           return function () { clearInterval(refresh); clearInterval(clock); };
         }, []);
@@ -1250,17 +1345,24 @@
         const overdueAll = activeAll.filter(function (task) { return task.deadlineHealth === "OVERDUE"; });
         const todayAll = activeAll.filter(function (task) { return task.dueDate === todayIso; });
 
-        const countsFor = function (node) {
-          const appointment = appointmentsByNode[node.nodeId];
-          const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
-          const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
-          return {
-            active: active.length,
-            overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
-            completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
-            today: active.filter(function (task) { return task.dueDate === todayIso; }).length,
-          };
-        };
+        const countsByNode = useMemo(function () {
+          const map = {};
+          (org ? org.nodes : []).forEach(function (node) {
+            const appointment = appointmentsByNode[node.nodeId];
+            const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
+            const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+            map[node.nodeId] = {
+              active: active.length,
+              overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
+              completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
+              today: active.filter(function (task) { return task.dueDate === todayIso; }).length,
+            };
+          });
+          return map;
+        }, [org, appointmentsByNode, tasks, todayIso]);
+        const countsFor = useMemo(function () {
+          return function (node) { return countsByNode[node.nodeId] || { active: 0, overdue: 0, completed: 0, today: 0 }; };
+        }, [countsByNode]);
 
         const departmentName = function (id) {
           const match = (org ? org.departments : []).filter(function (d) { return d.departmentId === id; })[0];
@@ -1268,8 +1370,38 @@
         };
 
         const openTask = async function (taskId) {
-          try { setDetail(await callServer("getOperationalTaskDetail", taskId)); }
-          catch (err) { setError(err.message || String(err)); }
+          const seq = ++detailSeqRef.current;
+          ensureProjects(false);
+          try {
+            const next = await serverCache.call("getOperationalTaskDetail", [taskId], { ttl: 30000 });
+            if (seq !== detailSeqRef.current) return;
+            setDetail(next);
+          } catch (err) {
+            if (seq !== detailSeqRef.current) return;
+            setError(err.message || String(err));
+          }
+        };
+        const closeTaskDetail = function () {
+          detailSeqRef.current += 1;
+          setDetail(null);
+        };
+        const closePosition = function () {
+          detailSeqRef.current += 1;
+          setPosition(null);
+        };
+        const refreshDetail = async function (taskId) {
+          const seq = ++detailSeqRef.current;
+          serverCache.invalidate();
+          await load({ force: true });
+          if (seq !== detailSeqRef.current) return;
+          try {
+            const next = await serverCache.call("getOperationalTaskDetail", [taskId], { force: true, ttl: 30000 });
+            if (seq !== detailSeqRef.current) return;
+            setDetail(next);
+          } catch (err) {
+            if (seq !== detailSeqRef.current) return;
+            setError(err.message || String(err));
+          }
         };
 
         const startLeaveLoadWatch = function () {
@@ -1490,7 +1622,7 @@
                 node={position}
                 departmentName={departmentName(position.departmentId)}
                 tasks={tasks}
-                onClose={function () { setPosition(null); }}
+                onClose={closePosition}
                 onOpenTask={openTask}
               />
             )}
@@ -1500,11 +1632,8 @@
                 projects={projects}
                 role={(org && org.me && org.me.role) || "STAFF"}
                 meEmail={org && org.me ? org.me.email : ""}
-                onClose={function () { setDetail(null); }}
-                onRefresh={async function () {
-                  await load();
-                  try { setDetail(await callServer("getOperationalTaskDetail", detail.task.taskId)); } catch (e) {}
-                }}
+                onClose={closeTaskDetail}
+                onRefresh={function () { return refreshDetail(detail.task.taskId); }}
               />
             )}
           </div>

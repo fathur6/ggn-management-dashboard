@@ -774,6 +774,60 @@ same button footer/GGN·Pulse logo; requires the Gmail scope. Failures are
 written to AuditLog as `EMAIL_FAILED` and never block the task operation.
 Leave it unset to stay in-app only.
 
+## Navigation performance: Organisasi & Tugasan → Aktiviti (v69, 2026-12-29)
+
+- **Actual flow traced:** position cards call `onOpen(node)` → `setPosition(node)`
+  in `OrgModule` → `PositionDrawer` (tabs Diterima / Dikeluarkan / Selesai,
+  `+ Arahan Baharu`). The click itself has no Apps Script call and no Sheets
+  read; it renders from the `tasks` already loaded by `OrgModule`. The second
+  visit was fast because `App` keeps `OrgModule` mounted behind a `hidden` div
+  (`orgMounted`) rather than from a cache.
+- **Confirmed bottleneck:** first visit made three sequential RPCs
+  (`getOrganisationBootstrap` → `getOperationalTasks` →
+  `getProjectOptions`) and re-read `People` 4×, `Departments` 2× per visit;
+  every `orgIdentity_` also re-read `People` from Sheets.
+- **Server (Code.gs):** new `getOrgModuleBootstrap()` returns org structure +
+  task views in one RPC using `buildOrgSnapshotFromTables_()` and
+  `assembleOperationalTasks_()`, reading each sheet once (People, Departments,
+  Positions, OrgNodes, Appointments, OrgNodeLayout, OpTasks,
+  OpTaskAssignments, OpTaskDelegates). `getOperationalTasks` computes each
+  `taskView_` once, and `operationalTaskViews_`/`finalizeOperationalTaskViews_`
+  share the department decoration + health sort.
+- **Client cache (index.html + board.html):** `serverCache` stores successful
+  read responses for 30 s (project options 5 min), dedupes in-flight duplicate
+  requests, invalidates with a version bump so late responses cannot repopulate
+  stale cache, and exposes `peek()` for instant remount hydration. Project
+  options load lazily when a task form/drawer opens. `org:refresh` invalidates
+  cached reads; `OrgModule.refresh()` invalidates then forced-reloads after a
+  successful task/delegate/checklist/instruction change. Overview, Calendar,
+  Board and admin bootstrap reads reuse the same cache wrapper. Counts per
+  node are memoized to avoid recomputing `nodes × tasks` on every drawer state
+  change.
+- **PositionDrawer states:** opens immediately; when activity data is not yet
+  loaded shows skeleton + `role="status"` `aria-live="polite"` `aria-busy="true"`
+  with **“Memuatkan aktiviti…”**; failure shows `role="alert"` **“Gagal
+  memuatkan aktiviti.”** + **Cuba lagi** (retries forced load); empty tab stays
+  **“Tiada rekod.”**; Drawer `Tutup` always remains available. Pending task
+  detail loads use a sequence token so switching tasks quickly or closing a
+  panel ignores late responses.
+- **Local verification (no clasp push/deploy):**
+  - Harness (stub 120 ms per RPC): first org load **686 ms → 180 ms**,
+    3 sequential RPCs → 1 RPC; revisit **31 ms → 34 ms** (both instant, new
+    run made **0** extra org RPCs + cached Ringkasan summary).
+  - Actual deployed baseline @133 click → PositionDrawer 33 ms; local harness
+    after changes click → panel 38 ms, list usable same frame.
+  - `node scripts/check-navigation-performance.js` → **47/47 pass** (includes
+    unit tests of the actual `serverCache` dedupe/cache/error/invalidate code).
+  - Harness UI checks: loading state, error + `Cuba lagi` (server called),
+    close during loading, stale detail after close ignored, quick task switch
+    showed second task only, empty position shows `Tiada rekod.`, full
+    `getOrgModuleBootstrap` failure shows `Cuba lagi` and recovers, task form
+    submit calls `createOperationalTask` then forced `getOrgModuleBootstrap`.
+  - **Pending deployment verification:** Apps Script runtime timing/Sheets
+    read counts for `getOrgModuleBootstrap` against the live spreadsheet, plus
+    live screenshots after `clasp push`/deploy (intentionally not run in this
+    change).
+
 ## Deployment
 
 ```bash

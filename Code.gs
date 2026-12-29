@@ -1052,12 +1052,12 @@ function migrateOrganisationModel() {
  * Reads
  * ------------------------------------------------------------------ */
 
-function buildOrgSnapshot_(ss) {
-  const departments = readOrgTable_(ss, 'Departments').filter(isActiveRow_).sort(function(a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
-  const positions = readOrgTable_(ss, 'Positions').filter(isActiveRow_);
-  const nodes = readOrgTable_(ss, 'OrgNodes').filter(isActiveRow_);
-  const appointments = readOrgTable_(ss, 'Appointments').filter(isActiveRow_);
-  const people = readOrgTable_(ss, 'People').filter(function(person) {
+function buildOrgSnapshotFromTables_(departmentsRows, positionsRows, nodesRows, appointmentsRows, peopleRows) {
+  const departments = (departmentsRows || []).filter(isActiveRow_).sort(function(a, b) { return Number(a.displayOrder) - Number(b.displayOrder); });
+  const positions = (positionsRows || []).filter(isActiveRow_);
+  const nodes = (nodesRows || []).filter(isActiveRow_);
+  const appointments = (appointmentsRows || []).filter(isActiveRow_);
+  const people = (peopleRows || []).filter(function(person) {
     return person.active === true || String(person.active).toLowerCase() === 'true';
   }).map(function(person) {
     return { personId: person.personId, email: clean_(person.email).toLowerCase(), displayName: person.displayName, role: person.role, department: person.department };
@@ -1075,6 +1075,16 @@ function buildOrgSnapshot_(ss) {
     };
   });
   return { departments: departments, positions: positions, nodes: nodes, appointments: enrichedAppointments, people: people };
+}
+
+function buildOrgSnapshot_(ss) {
+  return buildOrgSnapshotFromTables_(
+    readOrgTable_(ss, 'Departments'),
+    readOrgTable_(ss, 'Positions'),
+    readOrgTable_(ss, 'OrgNodes'),
+    readOrgTable_(ss, 'Appointments'),
+    readOrgTable_(ss, 'People')
+  );
 }
 
 function isActiveRow_(row) {
@@ -1239,29 +1249,100 @@ function cancelTaskDelegates_(ss, taskId, now) {
   });
 }
 
-function loadOperationalTasks_(ss) {
-  const tasks = readOrgTable_(ss, 'OpTasks');
-  const assignments = readOrgTable_(ss, 'OpTaskAssignments');
+function assembleOperationalTasks_(tasks, assignments, delegateRows) {
   const assignmentsByTask = {};
-  assignments.forEach(function(assignment) {
+  (assignments || []).forEach(function(assignment) {
     const key = clean_(assignment.taskId);
     if (!assignmentsByTask[key]) assignmentsByTask[key] = [];
     assignmentsByTask[key].push(assignment);
   });
-  const delegateSheet = ss.getSheetByName('OpTaskDelegates');
-  const delegateRows = delegateSheet && delegateSheet.getLastRow() >= 2 ? readTable_(delegateSheet) : [];
   const delegatesByTask = {};
-  delegateRows.forEach(function(record) {
+  (delegateRows || []).forEach(function(record) {
     if (String(record.isActive).toLowerCase() === 'false') return;
     const key = clean_(record.taskId);
     if (!delegatesByTask[key]) delegatesByTask[key] = [];
     delegatesByTask[key].push(record);
   });
-  return tasks.map(function(task) {
+  return (tasks || []).map(function(task) {
     return Object.assign({}, task, {
       assignments: assignmentsByTask[clean_(task.taskId)] || [],
       delegates: delegatesByTask[clean_(task.taskId)] || []
     });
+  });
+}
+
+function loadOperationalTasks_(ss) {
+  const delegateSheet = ss.getSheetByName('OpTaskDelegates');
+  const delegateRows = delegateSheet && delegateSheet.getLastRow() >= 2 ? readTable_(delegateSheet) : [];
+  return assembleOperationalTasks_(readOrgTable_(ss, 'OpTasks'), readOrgTable_(ss, 'OpTaskAssignments'), delegateRows);
+}
+
+const TASK_HEALTH_SORT_RANK_ = { OVERDUE: 0, DUE_TODAY: 1, DUE_SOON: 2, ON_TRACK: 3, COMPLETED_LATE: 4, COMPLETED_ON_TIME: 5, CANCELLED: 6, NO_DEADLINE: 7 };
+
+function finalizeOperationalTaskViews_(views, departmentsById) {
+  views.forEach(function(view) { view.departmentName = departmentsById[view.ownerDepartmentId] ? departmentsById[view.ownerDepartmentId].nameMY : ''; });
+  views.sort(function(a, b) {
+    const ra = TASK_HEALTH_SORT_RANK_[a.deadlineHealth] === undefined ? 9 : TASK_HEALTH_SORT_RANK_[a.deadlineHealth];
+    const rb = TASK_HEALTH_SORT_RANK_[b.deadlineHealth] === undefined ? 9 : TASK_HEALTH_SORT_RANK_[b.deadlineHealth];
+    return ra - rb;
+  });
+  return views;
+}
+
+function operationalTaskViews_(tasks, email, departmentsById) {
+  const views = (tasks || []).map(function(task) { return taskView_(task, { email: email }, {}); });
+  return finalizeOperationalTaskViews_(views, departmentsById);
+}
+
+/**
+ * Single-call Organisation & Tasks workspace bootstrap.
+ * Reads every sheet required for the chart and task panel once and returns
+ * org structure + full task views together (instead of three sequential RPCs
+ * that each re-read People/Departments).
+ */
+function getOrgModuleBootstrap() {
+  const identity = getSessionIdentity_();
+  const ss = openExecutionSpreadsheet_();
+  const peopleRows = readOrgTable_(ss, 'People');
+  const peopleByEmail = {};
+  peopleRows.forEach(function(person) {
+    const key = clean_(person.email).toLowerCase();
+    if (key) peopleByEmail[key] = person;
+  });
+  const personRow = peopleByEmail[clean_(identity.email).toLowerCase()];
+  const personActive = !!personRow && (personRow.active === true || String(personRow.active).toLowerCase() === 'true');
+  if (!personActive) throw new Error('Akaun ' + identity.email + ' bukan pengguna aktif ruang kerja PPS. Hubungi PPS Admin.');
+  const person = Object.assign({}, personRow, { active: true });
+  const context = { ss: ss, identity: identity, person: person, role: person.role, department: person.department };
+  assertOrgReady_(ss);
+
+  const departmentRows = readOrgTable_(ss, 'Departments');
+  const positionRows = readOrgTable_(ss, 'Positions');
+  const nodeRows = readOrgTable_(ss, 'OrgNodes');
+  const appointmentRows = readOrgTable_(ss, 'Appointments');
+  const snapshot = buildOrgSnapshotFromTables_(departmentRows, positionRows, nodeRows, appointmentRows, peopleRows);
+  const delegateSheet = ss.getSheetByName('OpTaskDelegates');
+  const delegateRows = delegateSheet && delegateSheet.getLastRow() >= 2 ? readTable_(delegateSheet) : [];
+  const tasks = assembleOperationalTasks_(readOrgTable_(ss, 'OpTasks'), readOrgTable_(ss, 'OpTaskAssignments'), delegateRows);
+  const visible = visibleTasksFor_(tasks, context);
+  const views = operationalTaskViews_(visible, context.identity.email, orgIndex_(departmentRows, 'departmentId'));
+  const myAppointments = snapshot.appointments.filter(function(appointment) {
+    return appointment.email === context.identity.email;
+  });
+
+  return response_({
+    schemaVersion: ORG_SCHEMA_VERSION_,
+    nodeLayout: jsonSafe_(readNodeLayouts_(ss)),
+    me: {
+      email: context.identity.email, displayName: person.displayName, role: context.role,
+      department: context.department, appointments: myAppointments
+    },
+    departments: snapshot.departments,
+    positions: snapshot.positions,
+    nodes: snapshot.nodes,
+    appointments: snapshot.appointments,
+    people: snapshot.people,
+    tasks: jsonSafe_(views)
   });
 }
 
@@ -1391,19 +1472,22 @@ function getOperationalTasks(options) {
   options = options || {};
   const me = { email: context.identity.email };
   const departments = orgIndex_(readOrgTable_(context.ss, 'Departments'), 'departmentId');
-  let tasks = visibleTasksFor_(loadOperationalTasks_(context.ss), context);
-  if (options.scope === 'mine') tasks = tasks.filter(function(task) { const v = taskView_(task, me, {}); return v.isRecipient || v.isIssuer; });
-  if (options.scope === 'issued') tasks = tasks.filter(function(task) { return taskView_(task, me, {}).isIssuer; });
-  if (options.scope === 'archive') tasks = tasks.filter(function(task) { return taskView_(task, me, {}).status === 'COMPLETED'; });
-  else if (!options.includeCompleted) tasks = tasks.filter(function(task) { return taskView_(task, me, {}).status !== 'COMPLETED'; });
+  let entries = visibleTasksFor_(loadOperationalTasks_(context.ss), context).map(function(task) {
+    return { task: task, view: taskView_(task, me, {}) };
+  });
+  if (options.scope === 'mine') entries = entries.filter(function(entry) { return entry.view.isRecipient || entry.view.isIssuer; });
+  if (options.scope === 'issued') entries = entries.filter(function(entry) { return entry.view.isIssuer; });
+  if (options.scope === 'archive') entries = entries.filter(function(entry) { return entry.view.status === 'COMPLETED'; });
+  else if (!options.includeCompleted) entries = entries.filter(function(entry) { return entry.view.status !== 'COMPLETED'; });
   if (options.departmentId && options.departmentId !== 'ALL') {
-    tasks = tasks.filter(function(task) {
-      return clean_(task.ownerDepartmentId) === clean_(options.departmentId) || clean_(task.issuerDepartmentId) === clean_(options.departmentId);
+    entries = entries.filter(function(entry) {
+      return clean_(entry.task.ownerDepartmentId) === clean_(options.departmentId) || clean_(entry.task.issuerDepartmentId) === clean_(options.departmentId);
     });
   }
   const needle = clean_(options.query).toLowerCase();
   if (needle) {
-    tasks = tasks.filter(function(task) {
+    entries = entries.filter(function(entry) {
+      const task = entry.task;
       return [task.title, task.description, task.issuerNameSnapshot, task.taskCode].some(function(value) {
         return clean_(value).toLowerCase().indexOf(needle) !== -1;
       }) || (task.assignments || []).some(function(assignment) {
@@ -1411,10 +1495,7 @@ function getOperationalTasks(options) {
       });
     });
   }
-  const views = tasks.map(function(task) { return taskView_(task, me, {}); });
-  views.forEach(function(view) { view.departmentName = departments[view.ownerDepartmentId] ? departments[view.ownerDepartmentId].nameMY : ''; });
-  const rank = { OVERDUE: 0, DUE_TODAY: 1, DUE_SOON: 2, ON_TRACK: 3, COMPLETED_LATE: 4, COMPLETED_ON_TIME: 5, CANCELLED: 6, NO_DEADLINE: 7 };
-  views.sort(function(a, b) { return (rank[a.deadlineHealth] === undefined ? 9 : rank[a.deadlineHealth]) - (rank[b.deadlineHealth] === undefined ? 9 : rank[b.deadlineHealth]); });
+  const views = finalizeOperationalTaskViews_(entries.map(function(entry) { return entry.view; }), departments);
   return response_({ tasks: jsonSafe_(views) });
 }
 

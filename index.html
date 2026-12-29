@@ -191,6 +191,70 @@
         });
       }
 
+      /* ------------------------------------------------------------------ *
+       * Session read cache + in-flight request dedupe
+       * - Reuses fresh data for repeat navigation in the same page session.
+       * - Shares one promise while an identical request is still running.
+       * - invalidate() bumps the version so late responses cannot repopulate
+       *   the cache after a mutation/refresh.
+       * ------------------------------------------------------------------ */
+      const SERVER_CACHE_TTL_MS = 30000;
+      const serverCache = (function () {
+        const store = new Map();
+        const pending = new Map();
+        let version = 0;
+        function keyFor(name, args) {
+          return name + ":" + JSON.stringify(args === undefined ? [] : args);
+        }
+        function peek(name, args) {
+          const key = keyFor(name, args);
+          const entry = store.get(key);
+          if (!entry) return null;
+          if (entry.expiresAt <= Date.now()) { store.delete(key); return null; }
+          return entry.value;
+        }
+        function call(name, args, options) {
+          args = args || [];
+          options = options || {};
+          const key = keyFor(name, args);
+          if (pending.has(key)) return pending.get(key);
+          if (!options.force) {
+            const hit = peek(name, args);
+            if (hit !== null) return Promise.resolve(hit);
+          }
+          const startedAtVersion = version;
+          const request = callServer(name, ...args).then(function (result) {
+            if (pending.get(key) === request) pending.delete(key);
+            if (startedAtVersion === version && options.cache !== false) {
+              store.set(key, { value: result, expiresAt: Date.now() + (options.ttl || SERVER_CACHE_TTL_MS) });
+            }
+            return result;
+          }, function (error) {
+            if (pending.get(key) === request) pending.delete(key);
+            throw error;
+          });
+          pending.set(key, request);
+          return request;
+        }
+        function invalidate(prefix) {
+          version += 1;
+          if (!prefix) {
+            store.clear();
+            pending.clear();
+            return;
+          }
+          Array.from(store.keys()).forEach(function (key) { if (key.indexOf(prefix) === 0) store.delete(key); });
+          Array.from(pending.keys()).forEach(function (key) { if (key.indexOf(prefix) === 0) pending.delete(key); });
+        }
+        return {
+          call: call,
+          peek: peek,
+          invalidate: invalidate,
+          clear: function () { invalidate(); },
+          version: function () { return version; },
+        };
+      })();
+
       function safeDate(year, month, day) {
         const date = new Date(year, month, day);
         return isNaN(date.getTime()) ? null : date;
@@ -407,6 +471,7 @@
         const [showGuide, setShowGuide] = useState(false);
 
         const load = async () => {
+          serverCache.invalidate();
           setLoading(true);
           setError("");
           try {
@@ -419,6 +484,11 @@
           }
         };
         useEffect(() => { load(); }, []);
+        useEffect(function () {
+          const onOrgRefresh = function () { serverCache.invalidate(); };
+          window.addEventListener("org:refresh", onOrgRefresh);
+          return function () { window.removeEventListener("org:refresh", onOrgRefresh); };
+        }, []);
 
         const tables = data?.tables || {};
         const tasks = useMemo(() => (tables.Tasks || []).filter((task) => !task.archived), [tables.Tasks]);
@@ -513,7 +583,7 @@
                 {view === "kalendar" && <CalendarView {...shared} />}
                 {orgMounted && (
                   <div className={view === "org" ? "" : "hidden"}>
-                    <OrgModule data={data} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)}
+                    <OrgModule data={data} active={view === "org"} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)}
                       openProjectId={pendingOrgProject} onProjectHandled={() => setPendingOrgProject(null)} />
                   </div>
                 )}
@@ -684,7 +754,7 @@
         const [ops, setOps] = useState(null);
         useEffect(function () {
           let alive = true;
-          callServer("getOperationalTaskSummary")
+          serverCache.call("getOperationalTaskSummary", [], { ttl: 30000 })
             .then(function (result) { if (alive) setOps(result.summary || null); })
             .catch(function () { /* module may not be migrated yet */ });
           return function () { alive = false; };
@@ -1293,7 +1363,7 @@
         const leaveLoadTimerRef = useRef(null);
         useEffect(function () {
           let alive = true;
-          callServer("getOperationalTasks", { includeCompleted: true })
+          serverCache.call("getOperationalTasks", [{ includeCompleted: true }], { ttl: 30000 })
             .then(function (result) { if (alive) setOpsTasks(result.tasks || []); })
             .catch(function () { /* module not enabled yet */ });
           return function () { alive = false; };
@@ -1869,7 +1939,7 @@
         const [error, setError] = useState("");
 
         useEffect(function () {
-          callServer("getOrganisationBootstrap").then(function (boot) {
+          serverCache.call("getOrganisationBootstrap", [], { ttl: 60000 }).then(function (boot) {
             setOrg(boot);
             const mine = (boot.me.appointments || [])[0];
             if (mine) setIssuerAppointmentId(mine.appointmentId);
@@ -2045,9 +2115,9 @@
         const [message, setMessage] = useState("");
         const [departmentId, setDepartmentId] = useState("");
 
-        const load = async function () {
+        const load = async function (force) {
           try {
-            const boot = await callServer("getOrganisationBootstrap");
+            const boot = await serverCache.call("getOrganisationBootstrap", [], { force: !!force, ttl: 60000 });
             setOrg(boot);
             if (!departmentId && boot.departments.length) setDepartmentId(boot.departments[0].departmentId);
           } catch (err) { setError(friendlyError(err.message)); }
@@ -2060,7 +2130,7 @@
             await callServer("saveOrgNode", form);
             setMessage(form.nodeId ? "Nod dikemas kini." : "Nod ditambah.");
             setEditing(null);
-            await load();
+            await load(true);
             window.dispatchEvent(new Event("org:refresh"));
           } catch (err) { setError(friendlyError(err.message)); }
           finally { setBusy(false); }
@@ -2069,7 +2139,7 @@
         const remove = async function (node) {
           if (!window.confirm("Padam nod ini daripada carta? Pastikan tiada anak.")) return;
           setBusy(true); setError(""); setMessage("");
-          try { await callServer("deleteOrgNode", node.nodeId); setMessage("Nod dipadam."); await load(); }
+          try { await callServer("deleteOrgNode", node.nodeId); setMessage("Nod dipadam."); await load(true); }
           catch (err) { setError(friendlyError(err.message)); }
           finally { setBusy(false); }
         };
@@ -2166,8 +2236,8 @@
         const [error, setError] = useState("");
         const [message, setMessage] = useState("");
 
-        const load = async function () {
-          try { setOrg(await callServer("getOrganisationBootstrap")); }
+        const load = async function (force) {
+          try { setOrg(await serverCache.call("getOrganisationBootstrap", [], { force: !!force, ttl: 60000 })); }
           catch (err) { setError(friendlyError(err.message)); }
         };
         useEffect(function () { load(); }, []);
@@ -2179,7 +2249,7 @@
             else await callServer("createPosition", form);
             setMessage(form.positionId ? "Jawatan dikemas kini." : "Jawatan dicipta.");
             setEditing(null);
-            await load();
+            await load(true);
             window.dispatchEvent(new Event("org:refresh"));
           } catch (err) { setError(friendlyError(err.message)); }
           finally { setBusy(false); }
@@ -2188,7 +2258,7 @@
         const remove = async function (position) {
           if (!window.confirm("Padam jawatan " + position.titleMY + "? Tindakan ini hanya berjaya jika tiada nod atau lantikan.")) return;
           setBusy(true); setError(""); setMessage("");
-          try { await callServer("deletePosition", position.positionId); setMessage("Jawatan dipadam."); await load(); }
+          try { await callServer("deletePosition", position.positionId); setMessage("Jawatan dipadam."); await load(true); }
           catch (err) { setError(friendlyError(err.message)); }
           finally { setBusy(false); }
         };
@@ -2255,8 +2325,8 @@
         const [editingAppointment, setEditingAppointment] = useState(null);
         const [history, setHistory] = useState(null);
 
-        const load = async function () {
-          try { setOrg(await callServer("getOrganisationBootstrap")); }
+        const load = async function (force) {
+          try { setOrg(await serverCache.call("getOrganisationBootstrap", [], { force: !!force, ttl: 60000 })); }
           catch (err) { setError(friendlyError(err.message)); }
         };
         useEffect(function () { load(); }, []);
@@ -2266,7 +2336,7 @@
           try {
             await callServer("appointOfficer", { positionCode: positionCode, departmentCode: departmentCode, email: email });
             setMessage("Lantikan dikemas kini: " + positionCode + " · " + departmentCode);
-            await load();
+            await load(true);
             window.dispatchEvent(new Event("org:refresh"));
           } catch (err) { setError(friendlyError(err.message)); }
           finally { setBusySlot(""); }
@@ -2828,7 +2898,7 @@
               </div>
             </button>
             <div className="mt-2 flex gap-1">
-              <button onClick={function () { onOpen(node); }} className="flex-1 rounded-md border border-slate-200 py-1 text-[9px] font-bold text-slate-600 hover:bg-slate-50">Tugasan</button>
+              <button onClick={function () { onOpen(node); }} title="Aktiviti jawatan" aria-label="Aktiviti jawatan" className="flex-1 rounded-md border border-slate-200 py-1 text-[9px] font-bold text-slate-600 hover:bg-slate-50">Tugasan</button>
               <button
                 onClick={function () { onAssign(node); }}
                 disabled={!node.appointment || !node.appointment.displayName}
@@ -2841,11 +2911,30 @@
         );
       }
 
-      function OrgModule({ data, openTaskId, onTaskOpened, openProjectId, onProjectHandled }) {
-        const [loading, setLoading] = useState(true);
+      function prepareOrgBootstrap(bootstrap) {
+        const layoutMap = {};
+        (bootstrap.nodeLayout || []).forEach(function (item) { layoutMap[item.nodeId] = item; });
+        const orgData = Object.assign({}, bootstrap, {
+          nodes: (bootstrap.nodes || []).map(function (node) { return Object.assign({}, node, layoutMap[node.nodeId] || {}); }),
+        });
+        delete orgData.tasks;
+        return { org: orgData, tasks: bootstrap.tasks || [] };
+      }
+
+      function OrgModule({ data, active, openTaskId, onTaskOpened, openProjectId, onProjectHandled }) {
+        const initialCachedRef = useRef(undefined);
+        if (initialCachedRef.current === undefined) {
+          const cached = serverCache.peek("getOrgModuleBootstrap", []);
+          initialCachedRef.current = cached ? prepareOrgBootstrap(cached) : null;
+        }
+        const initialBoot = initialCachedRef.current;
+        const [loading, setLoading] = useState(!initialBoot);
         const [error, setError] = useState("");
-        const [org, setOrg] = useState(null);
-        const [tasks, setTasks] = useState([]);
+        const [org, setOrg] = useState(initialBoot ? initialBoot.org : null);
+        const [tasks, setTasks] = useState(initialBoot ? initialBoot.tasks : []);
+        const [tasksLoaded, setTasksLoaded] = useState(!!initialBoot);
+        const [tasksLoading, setTasksLoading] = useState(!initialBoot);
+        const [tasksError, setTasksError] = useState("");
         const [tab, setTab] = useState("struktur");
         const [departmentId, setDepartmentId] = useState("ALL");
         const [query, setQuery] = useState("");
@@ -2854,30 +2943,83 @@
         const [taskForm, setTaskForm] = useState(null);
         const [mineFilter, setMineFilter] = useState("received");
         const [projects, setProjects] = useState([]);
+        const [projectsLoading, setProjectsLoading] = useState(false);
         const [expandedDepts, setExpandedDepts] = useState(null);
+        const loadSeqRef = useRef(0);
+        const taskDetailSeqRef = useRef(0);
+        const projectsPromiseRef = useRef(null);
+        const lastLoadedRef = useRef(initialBoot ? Date.now() : 0);
+        const cacheVersionRef = useRef(serverCache.version());
 
         const canManage = ["PPS_ADMIN", "DEPARTMENT_LEAD"].includes(data.user.role);
 
-        const load = async function () {
-          setLoading(true);
-          setError("");
+        const load = async function (options) {
+          options = options || {};
+          const seq = ++loadSeqRef.current;
+          const hasOrg = !!org;
+          if (!options.background || !hasOrg) {
+            setLoading(!hasOrg);
+            setError("");
+          }
+          setTasksLoading(true);
           try {
-            const bootstrap = await callServer("getOrganisationBootstrap");
-            const list = await callServer("getOperationalTasks", { includeCompleted: true, departmentId: "ALL" });
-            const layoutMap = {};
-            (bootstrap.nodeLayout || []).forEach(function (item) { layoutMap[item.nodeId] = item; });
-            bootstrap.nodes = (bootstrap.nodes || []).map(function (node) { return Object.assign({}, node, layoutMap[node.nodeId] || {}); });
-            setOrg(bootstrap);
-            setTasks(list.tasks || []);
-            try { const options = await callServer("getProjectOptions"); setProjects(options.projects || []); }
-            catch (error) { setProjects([]); }
+            const bootstrap = await serverCache.call("getOrgModuleBootstrap", [], {
+              force: !!options.force,
+              ttl: SERVER_CACHE_TTL_MS,
+            });
+            if (seq !== loadSeqRef.current) return;
+            const prepared = prepareOrgBootstrap(bootstrap);
+            setOrg(prepared.org);
+            setTasks(prepared.tasks);
+            setTasksLoaded(true);
+            setTasksError("");
+            setError("");
+            lastLoadedRef.current = Date.now();
+            cacheVersionRef.current = serverCache.version();
           } catch (err) {
-            setError(friendlyError(err.message));
+            if (seq !== loadSeqRef.current) return;
+            const message = friendlyError(err.message);
+            if (hasOrg) {
+              if (!tasksLoaded) setTasksError(message);
+            } else {
+              setError(message);
+            }
           } finally {
-            setLoading(false);
+            if (seq === loadSeqRef.current) {
+              setLoading(false);
+              setTasksLoading(false);
+            }
           }
         };
         useEffect(function () { load(); }, []);
+        useEffect(function () {
+          if (!active || !org) return;
+          const stale = Date.now() - lastLoadedRef.current > SERVER_CACHE_TTL_MS;
+          const changed = cacheVersionRef.current !== serverCache.version();
+          if (stale || changed) load({ background: true, force: true });
+        }, [active, org]);
+
+        const ensureProjects = function (force) {
+          if (projects.length && !force) return Promise.resolve({ projects: projects });
+          if (projectsPromiseRef.current && !force) return projectsPromiseRef.current;
+          setProjectsLoading(true);
+          const request = serverCache.call("getProjectOptions", [], { force: !!force, ttl: 300000 })
+            .then(function (options) {
+              setProjects(options.projects || []);
+              return options;
+            })
+            .catch(function () { return { projects: [] }; })
+            .finally(function () {
+              setProjectsLoading(false);
+              if (projectsPromiseRef.current === request) projectsPromiseRef.current = null;
+            });
+          projectsPromiseRef.current = request;
+          return request;
+        };
+        const openTaskForm = function (prefill) {
+          setTaskForm(prefill || { recipientAppointmentId: "" });
+          ensureProjects(false);
+        };
 
         const positionsById = useMemo(function () {
           const map = {};
@@ -2897,16 +3039,23 @@
           return map;
         }, [org]);
 
-        const countsFor = function (node) {
-          const appointment = appointmentsByNode[node.nodeId];
-          const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
-          const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
-          return {
-            active: active.length,
-            overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
-            completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
-          };
-        };
+        const countsByNode = useMemo(function () {
+          const map = {};
+          (org ? org.nodes : []).forEach(function (node) {
+            const appointment = appointmentsByNode[node.nodeId];
+            const mine = appointment ? tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointment.appointmentId; }) : [];
+            const active = mine.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
+            map[node.nodeId] = {
+              active: active.length,
+              overdue: active.filter(function (task) { return task.deadlineHealth === "OVERDUE"; }).length,
+              completed: mine.filter(function (task) { return task.status === "COMPLETED"; }).length,
+            };
+          });
+          return map;
+        }, [org, appointmentsByNode, tasks]);
+        const countsFor = useMemo(function () {
+          return function (node) { return countsByNode[node.nodeId] || { active: 0, overdue: 0, completed: 0 }; };
+        }, [countsByNode]);
 
         const departmentName = function (id) {
           const match = (org ? org.departments : []).filter(function (department) { return department.departmentId === id; })[0];
@@ -2932,29 +3081,59 @@
         };
 
         const needle = query.trim().toLowerCase();
-        const filtered = tasks.filter(function (task) {
-          if (departmentId !== "ALL" && task.ownerDepartmentId !== departmentId && task.issuerDepartmentId !== departmentId) return false;
-          if (!needle) return true;
-          return [task.title, task.taskCode, task.issuerName, task.assignment && task.assignment.recipientName].some(function (value) {
-            return String(value || "").toLowerCase().indexOf(needle) !== -1;
+        const filtered = useMemo(function () {
+          return tasks.filter(function (task) {
+            if (departmentId !== "ALL" && task.ownerDepartmentId !== departmentId && task.issuerDepartmentId !== departmentId) return false;
+            if (!needle) return true;
+            return [task.title, task.taskCode, task.issuerName, task.assignment && task.assignment.recipientName].some(function (value) {
+              return String(value || "").toLowerCase().indexOf(needle) !== -1;
+            });
           });
-        });
-        const activeTasks = filtered.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; });
-        const completedTasks = filtered.filter(function (task) { return task.status === "COMPLETED" || task.recordState === "CANCELLED"; });
-        const received = activeTasks.filter(function (task) { return task.isRecipient || task.isDelegate; });
-        const issued = activeTasks.filter(function (task) { return task.isIssuer; });
-        const mineAll = filtered.filter(function (task) { return task.isRecipient || task.isIssuer || task.isDelegate; });
+        }, [tasks, departmentId, needle]);
+        const activeTasks = useMemo(function () { return filtered.filter(function (task) { return task.status !== "COMPLETED" && task.recordState !== "CANCELLED"; }); }, [filtered]);
+        const completedTasks = useMemo(function () { return filtered.filter(function (task) { return task.status === "COMPLETED" || task.recordState === "CANCELLED"; }); }, [filtered]);
+        const received = useMemo(function () { return activeTasks.filter(function (task) { return task.isRecipient || task.isDelegate; }); }, [activeTasks]);
+        const issued = useMemo(function () { return activeTasks.filter(function (task) { return task.isIssuer; }); }, [activeTasks]);
+        const mineAll = useMemo(function () { return filtered.filter(function (task) { return task.isRecipient || task.isIssuer || task.isDelegate; }); }, [filtered]);
 
         const openTask = async function (taskId) {
+          const seq = ++taskDetailSeqRef.current;
+          ensureProjects(false);
           try {
-            const detail = await callServer("getOperationalTaskDetail", taskId);
+            const detail = await serverCache.call("getOperationalTaskDetail", [taskId], { ttl: 30000 });
+            if (seq !== taskDetailSeqRef.current) return;
             setTaskDetail(detail);
-          } catch (err) { setError(friendlyError(err.message)); }
+          } catch (err) {
+            if (seq !== taskDetailSeqRef.current) return;
+            setError(friendlyError(err.message));
+          }
+        };
+        const closeTaskDetail = function () {
+          taskDetailSeqRef.current += 1;
+          setTaskDetail(null);
+        };
+        const closePosition = function () {
+          taskDetailSeqRef.current += 1;
+          setPosition(null);
+        };
+        const refreshTaskDetail = async function (taskId) {
+          const seq = ++taskDetailSeqRef.current;
+          await refresh();
+          if (seq !== taskDetailSeqRef.current) return;
+          try {
+            const fresh = await serverCache.call("getOperationalTaskDetail", [taskId], { force: true, ttl: 30000 });
+            if (seq !== taskDetailSeqRef.current) return;
+            setTaskDetail(fresh);
+          } catch (err) {
+            if (seq !== taskDetailSeqRef.current) return;
+            setError(friendlyError(err.message));
+          }
         };
 
         const refresh = async function () {
-          await load();
+          serverCache.invalidate();
           window.dispatchEvent(new Event("org:refresh"));
+          await load({ force: true });
         };
 
         useEffect(function () {
@@ -2965,12 +3144,12 @@
 
         useEffect(function () {
           if (!openProjectId || !org) return;
-          setTaskForm({ recipientAppointmentId: "", relatedProjectId: openProjectId });
+          openTaskForm({ recipientAppointmentId: "", relatedProjectId: openProjectId });
           if (onProjectHandled) onProjectHandled();
         }, [openProjectId, org]);
 
         if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Memuatkan struktur organisasi...</div>;
-        if (error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button onClick={load} className="ml-2 font-bold underline">Cuba lagi</button></div>;
+        if (error) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button onClick={function () { load({ force: true }); }} className="ml-2 font-bold underline">Cuba lagi</button></div>;
         if (!org) return <Empty text="Tiada data organisasi." />;
 
         const myAppointments = org.me.appointments || [];
@@ -3002,7 +3181,7 @@
                 {org.departments.map(function (department) { return <option key={department.departmentId} value={department.departmentId}>{department.nameMY}</option>; })}
               </select>
               <input value={query} onChange={function (event) { setQuery(event.target.value); }} placeholder="Cari tugasan / pegawai" className="field max-w-xs" />
-              <button onClick={function () { setTaskForm({ recipientAppointmentId: "" }); }} className="ml-auto rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">+ Tugasan</button>
+              <button onClick={function () { openTaskForm({ recipientAppointmentId: "" }); }} className="ml-auto rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">+ Tugasan</button>
             </section>
 
             {myAppointments.length > 1 && (
@@ -3068,7 +3247,7 @@
                           onOpen={function (node) { setPosition(node); }}
                           onAssign={function (node) {
                             const appointment = appointmentsByNode[node.nodeId];
-                            setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: department.departmentId });
+                            openTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: department.departmentId });
                           }}
                         />
                       ) : (
@@ -3120,12 +3299,15 @@
                 node={position}
                 departmentName={departmentName(position.departmentId)}
                 tasks={filtered}
-                onClose={function () { setPosition(null); }}
+                loading={tasksLoading && !tasksLoaded}
+                error={!tasksLoaded ? tasksError : ""}
+                onRetry={function () { load({ force: true }); }}
+                onClose={closePosition}
                 onOpenTask={openTask}
                 onAssign={function () {
                   const appointment = appointmentsByNode[position.nodeId];
-                  setPosition(null);
-                  setTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: position.departmentId });
+                  closePosition();
+                  openTaskForm({ recipientAppointmentId: appointment ? appointment.appointmentId : "", ownerDepartmentId: position.departmentId });
                 }}
               />
             )}
@@ -3134,10 +3316,14 @@
               <OrgTaskForm
                 org={org}
                 projects={projects}
+                projectsLoading={projectsLoading}
                 prefill={taskForm}
                 onClose={function () { setTaskForm(null); }}
                 onCreated={async function () { setTaskForm(null); await refresh(); }}
-                onProjectCreated={function (project) { setProjects(function (current) { return [project].concat(current); }); }}
+                onProjectCreated={function (project) {
+                  setProjects(function (current) { return [project].concat(current); });
+                  serverCache.invalidate("getProjectOptions");
+                }}
               />
             )}
 
@@ -3147,8 +3333,8 @@
                 projects={projects}
                 role={data.user.role}
                 meEmail={data.user.email}
-                onClose={function () { setTaskDetail(null); }}
-                onRefresh={async function () { await refresh(); const fresh = await callServer("getOperationalTaskDetail", taskDetail.task.taskId); setTaskDetail(fresh); }}
+                onClose={closeTaskDetail}
+                onRefresh={function () { return refreshTaskDetail(taskDetail.task.taskId); }}
               />
             )}
           </div>
@@ -3316,18 +3502,22 @@
         return <p className="mb-1 text-right text-[10px] font-semibold text-slate-500 md:hidden" aria-hidden="true">Geser ke kanan →</p>;
       }
 
-      function PositionDrawer({ node, departmentName, tasks, onClose, onOpenTask, onAssign }) {
+      function PositionDrawer({ node, departmentName, tasks, loading, error, onRetry, onClose, onOpenTask, onAssign }) {
         const [tab, setTab] = useState("incoming");
         const appointment = node.appointment;
-        const incoming = tasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === (appointment ? appointment.appointmentId : ""); });
-        const outgoing = tasks.filter(function (task) { return task.issuerDepartmentId === node.departmentId && task.issuerPosition === (node.position ? node.position.titleMY : ""); });
-        const completed = incoming.filter(function (task) { return task.status === "COMPLETED"; });
-        const active = incoming.filter(function (task) { return task.status !== "COMPLETED"; });
+        const safeTasks = Array.isArray(tasks) ? tasks : [];
+        const appointmentId = appointment ? appointment.appointmentId : "";
+        const issuerPosition = node.position ? node.position.titleMY : "";
+        const incoming = useMemo(function () { return safeTasks.filter(function (task) { return task.assignment && task.assignment.recipientAppointmentId === appointmentId; }); }, [safeTasks, appointmentId]);
+        const outgoing = useMemo(function () { return safeTasks.filter(function (task) { return task.issuerDepartmentId === node.departmentId && task.issuerPosition === issuerPosition; }); }, [safeTasks, node.departmentId, issuerPosition]);
+        const completed = useMemo(function () { return incoming.filter(function (task) { return task.status === "COMPLETED"; }); }, [incoming]);
+        const active = useMemo(function () { return incoming.filter(function (task) { return task.status !== "COMPLETED"; }); }, [incoming]);
         const tabs = [
           ["incoming", "Diterima", active.length],
           ["outgoing", "Dikeluarkan", outgoing.length],
           ["completed", "Selesai", completed.length],
         ];
+        const visibleTasks = tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed;
         return (
           <Drawer title={node.position ? node.position.titleMY : "Jawatan"} onClose={onClose}>
             <div className="rounded-xl bg-slate-50 p-4">
@@ -3335,11 +3525,13 @@
               <h2 className="mt-1 text-xl font-extrabold leading-snug">{appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong"}</h2>
               <p className="text-sm text-slate-600">{node.position ? node.position.titleMY : ""}</p>
               {appointment && appointment.email && <p className="mt-1 text-[11px] text-slate-500">{appointment.email}</p>}
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{active.length} aktif</span>
-                <span className="rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">{active.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak</span>
-                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{completed.length} siap</span>
-              </div>
+              {!loading && !error && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{active.length} aktif</span>
+                  <span className="rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">{active.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak</span>
+                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{completed.length} siap</span>
+                </div>
+              )}
               {appointment && appointment.displayName ? (
                 <button onClick={onAssign} className="mt-3 w-full rounded-lg bg-cobalt py-2 text-xs font-bold text-white">+ Arahan Baharu</button>
               ) : (
@@ -3347,48 +3539,76 @@
               )}
             </div>
 
-            <div className="mt-4 flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
-              {tabs.map(function (item) {
-                return (
-                  <button key={item[0]} onClick={function () { setTab(item[0]); }} className={"flex-1 rounded-md px-2 py-1.5 text-[11px] font-bold " + (tab === item[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
-                    {item[1]} <span className="opacity-60">{item[2]}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {loading ? (
+              <div role="status" aria-live="polite" className="mt-4 rounded-xl border border-slate-200 bg-white p-4" aria-busy="true">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-cobalt" aria-hidden="true" />
+                  <span>Memuatkan aktiviti…</span>
+                </div>
+                <div className="mt-4 space-y-2" aria-hidden="true">
+                  {[0, 1, 2].map(function (item) {
+                    return (
+                      <div key={item} className="animate-pulse rounded-lg border border-slate-100 p-3">
+                        <div className="h-3 w-2/3 rounded bg-slate-200" />
+                        <div className="mt-2 h-2 w-1/2 rounded bg-slate-100" />
+                        <div className="mt-3 h-1.5 w-full rounded bg-slate-100" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : error ? (
+              <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+                <p className="font-bold">Gagal memuatkan aktiviti.</p>
+                <p className="mt-1 leading-5">{error}</p>
+                <button type="button" onClick={onRetry} className="mt-3 rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white">Cuba lagi</button>
+              </div>
+            ) : (
+              <>
+                <div className="mt-4 flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+                  {tabs.map(function (item) {
+                    return (
+                      <button key={item[0]} onClick={function () { setTab(item[0]); }} className={"flex-1 rounded-md px-2 py-1.5 text-[11px] font-bold " + (tab === item[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
+                        {item[1]} <span className="opacity-60">{item[2]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <ul className="mt-3 space-y-2">
-              {(tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed).map(function (task) {
-                return (
-                  <li key={task.taskId}>
-                    <button onClick={function () { onOpenTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-bold">{task.title}</span>
-                        <OrgChip status={task.status} />
-                      </span>
-                      <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
-                        <span>{task.dueDate ? formatDueDate(task) : "Tiada tarikh"}</span>
-                        <span>{HEALTH_LABEL[task.deadlineHealth]}</span>
-                      </span>
-                      <span className="mt-1.5 flex items-center gap-2">
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                          <span className="block h-full rounded-full" style={{ width: Math.max(2, task.progress) + "%", background: task.progress >= 100 ? "#16a679" : task.progress > 0 ? "#2856d7" : "#cbd5e1" }} />
-                        </span>
-                        <span className="w-8 text-right font-mono text-[10px] font-bold text-slate-600">{task.progress}%</span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-              {!(tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed).length && (
-                <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">Tiada rekod.</li>
-              )}
-            </ul>
+                <ul className="mt-3 space-y-2">
+                  {visibleTasks.map(function (task) {
+                    return (
+                      <li key={task.taskId}>
+                        <button onClick={function () { onOpenTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold">{task.title}</span>
+                            <OrgChip status={task.status} />
+                          </span>
+                          <span className="mt-1 flex items-center justify-between text-[10px] text-slate-500">
+                            <span>{task.dueDate ? formatDueDate(task) : "Tiada tarikh"}</span>
+                            <span>{HEALTH_LABEL[task.deadlineHealth]}</span>
+                          </span>
+                          <span className="mt-1.5 flex items-center gap-2">
+                            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                              <span className="block h-full rounded-full" style={{ width: Math.max(2, task.progress) + "%", background: task.progress >= 100 ? "#16a679" : task.progress > 0 ? "#2856d7" : "#cbd5e1" }} />
+                            </span>
+                            <span className="w-8 text-right font-mono text-[10px] font-bold text-slate-600">{task.progress}%</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {!visibleTasks.length && (
+                    <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">Tiada rekod.</li>
+                  )}
+                </ul>
+              </>
+            )}
           </Drawer>
         );
       }
 
-      function OrgTaskForm({ org, projects, prefill, onClose, onCreated, onProjectCreated }) {
+      function OrgTaskForm({ org, projects, projectsLoading, prefill, onClose, onCreated, onProjectCreated }) {
         const myAppointments = org.me.appointments || [];
         const [form, setForm] = useState({
           issuerAppointmentId: myAppointments.length === 1 ? myAppointments[0].appointmentId : "",
@@ -3475,6 +3695,7 @@
                   className="field"
                 >
                   <option value="">— tiada kaitan —</option>
+                  {projectsLoading && !projectOptions.length && <option value="" disabled>Memuatkan projek…</option>}
                   {projectOptions.map(function (project) {
                     return <option key={project.id} value={project.id}>{project.title} · {project.department} · {project.progress}%</option>;
                   })}
@@ -3503,6 +3724,7 @@
                         try {
                           const result = await callServer("createLegacyProject", newProject);
                           const project = result.project;
+                          serverCache.invalidate("getProjectOptions");
                           setProjectOptions(function (current) { return [project].concat(current); });
                           if (onProjectCreated) onProjectCreated(project);
                           set("relatedProjectId", project.id);
