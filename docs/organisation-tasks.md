@@ -766,6 +766,39 @@ removed again (`Lampiran (0)`); a malformed URL is rejected by the backend
 validation. The progress/checklist panel was restored after a misplaced UI
 patch was caught and fixed in the same session.
 
+## Leave calendar in scheduled mail
+
+Daily task digests and Thursday's 16:30 MYT Dean report can include the
+current Malaysian calendar month: Ahad–Sabtu, day cards, counts, coloured
+categories and a date list. The HTML is static; the calendar link opens the
+interactive view. Only confirmed entries are exported. Sensitive categories
+use the Leave Tracking display-mode mask, and reasons, notes and source
+references are omitted.
+
+Deployment setup (both projects):
+
+1. Prepare a **private, dedicated** spreadsheet with a `TaskMailCalendar`
+   tab. Grant the Leave Tracking scheduled-sync account editor access and the
+   Dashboard mail-trigger account viewer access. Do not share it with mail
+   recipients.
+2. Set `TASK_MAIL_CALENDAR_SPREADSHEET_ID` to that workbook ID in both Apps
+   Script projects. The existing Leave Tracking scheduled sync writes cell
+   `A1`; Dashboard reads it once per mail run. Keep the existing
+   `LEAVE_CALENDAR_EMBED_URL` for the interactive link.
+3. Verify a scheduled source sync produces a current-month snapshot, then
+   review the Dean preview's `to` and `cc` against the current PPS directory.
+   Verify staff have institutional email addresses in `Staff` and calendar
+   access in `Users_Roles`. Run single-address test mail before allowing the
+   first all-staff Thursday send. Test helpers never CC the directory.
+
+The weekly report is sent once, with active Dean appointments in **To** and
+active PPS staff with valid UniSZA addresses in **CC** (deduplicated, excluding
+Dean recipients and the sending alias). One message is limited to 50 total
+recipients. A snapshot older than two hours or for a different month is
+ignored. If unavailable, the Dean still receives the task report without CC;
+if any To/CC recipient lacks calendar access, all get a calendar link instead
+of inline leave records. The audit records the CC count and snapshot availability.
+
 ## Optional e-mail mirror
 
 Set the script property `NOTIFY_EMAIL=on` to mirror in-app notifications by

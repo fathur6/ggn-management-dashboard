@@ -110,6 +110,10 @@ function doGet(event) {
  */
 function getLeaveCalendarEmbedUrl() {
   orgIdentity_();
+  return configuredLeaveCalendarUrl_();
+}
+
+function configuredLeaveCalendarUrl_() {
   let base = PropertiesService.getScriptProperties().getProperty('LEAVE_CALENDAR_EMBED_URL');
   if (!base) return '';
   base = String(base).trim();
@@ -3028,6 +3032,7 @@ function sendTaskDigest() {
     if (!byUser[email]) byUser[email] = [];
     byUser[email].push(view);
   });
+  const calendar = readTaskMailCalendar_(digestDateKey_());
   let sent = 0;
   Object.keys(byUser).forEach(function(email) {
     const mine = byUser[email];
@@ -3041,7 +3046,8 @@ function sendTaskDigest() {
       title: 'Ringkasan Tugasan Harian',
       greeting: email,
       intro: 'Aktif: ' + mine.length + ' · Lewat: ' + overdue.length + ' · Hampir tamat: ' + soon.length,
-      bodyHtml: '<ul style="margin:14px 0 0;padding:0 0 0 18px;">' + listHtml + '</ul>'
+      bodyHtml: '<ul style="margin:14px 0 0;padding:0 0 0 18px;">' + listHtml + '</ul>' +
+        taskMailCalendarHtml_(calendar, [email])
     });
     try {
       sendModuleMail_({ to: email, subject: '[GGN] Ringkasan tugasan harian', htmlBody: html, inlineImages: moduleMailInlineImages_() });
@@ -3250,7 +3256,7 @@ function buildDigestTable_(rows, includeRecipient) {
     + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
 }
 
-function buildDigestHtml_(name, intro, sections, footerNote) {
+function buildDigestHtml_(name, intro, sections, footerNote, calendarHtml) {
   const blocks = sections.filter(function(section) { return section.tasks && section.tasks.length; }).map(function(section) {
     return '<h3 style="font-size:14px;color:#15223a;margin:22px 0 8px;">' + escapeHtml_(section.title)
       + ' <span style="font-weight:400;color:#64748b;font-size:12px;">(' + section.tasks.length + ')</span></h3>'
@@ -3261,7 +3267,7 @@ function buildDigestHtml_(name, intro, sections, footerNote) {
     title: 'Ringkasan Tugasan Operasi',
     greeting: name,
     intro: intro,
-    bodyHtml: blocks,
+    bodyHtml: blocks + (calendarHtml || ''),
     footerNote: footerNote
   });
 }
@@ -3308,6 +3314,7 @@ function sendDailyTaskDigest(force) {
     }
   });
 
+  const calendar = readTaskMailCalendar_(todayKey);
   let recipientMails = 0, issuerMails = 0, failed = 0;
   Object.keys(byRecipient).forEach(function(email) {
     const mine = byRecipient[email];
@@ -3321,7 +3328,7 @@ function sendDailyTaskDigest(force) {
     if (!sections.length) return;
     const html = buildDigestHtml_(names[email] || email,
       'Berikut ialah ' + mine.length + ' tugasan anda yang belum selesai' + (overdue.length ? ' termasuk ' + overdue.length + ' yang sudah tertunggak.' : '.'),
-      sections, 'Sila kemas kini kemajuan dan senarai semak dalam aplikasi.');
+      sections, 'Sila kemas kini kemajuan dan senarai semak dalam aplikasi.', taskMailCalendarHtml_(calendar, [email]));
     try {
       sendModuleMail_({ to: email, subject: '[GGN] Ringkasan Tugasan Harian · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
       recipientMails += 1;
@@ -3336,7 +3343,7 @@ function sendDailyTaskDigest(force) {
     const html = buildDigestHtml_(names[email] || email,
       'Berikut ialah ' + mine.length + ' arahan yang anda keluarkan dan kini tertunggak.',
       [{ title: 'Arahan tertunggak', tasks: mine, includeRecipient: true }],
-      'Sila hubungi penerima atau kemas kini arahan dalam aplikasi.');
+      'Sila hubungi penerima atau kemas kini arahan dalam aplikasi.', taskMailCalendarHtml_(calendar, [email]));
     try {
       sendModuleMail_({ to: email, subject: '[GGN] Arahan Tertunggak Anda · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
       issuerMails += 1;
@@ -3364,7 +3371,8 @@ function previewDailyTaskDigest() {
   const html = buildDigestHtml_('Pratonton', 'Pratonton digest harian.', [
     { title: 'Tertunggak', tasks: overdue.slice(0, 5), includeRecipient: false },
     { title: 'Aktif', tasks: active.slice(0, 5), includeRecipient: false }
-  ], 'Pratonton sahaja - tiada emel dihantar.');
+  ], 'Pratonton sahaja - tiada emel dihantar.',
+  taskMailCalendarHtml_(readTaskMailCalendar_(digestDateKey_()), [context.identity.email]));
   return response_({ html: previewEmailHtml_(html), from: MODULE_MAIL_FROM_ });
 }
 
@@ -3396,7 +3404,7 @@ function buildDeanSummaryTiles_(items) {
   return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:18px 0 4px;"><tr>' + cells + '</tr></table>';
 }
 
-function buildDeanWeeklyReportHtml_(ss, recipientName) {
+function buildDeanWeeklyReportHtml_(ss, recipientName, calendarHtml) {
   const departments = orgIndex_(readOrgTable_(ss, 'Departments'), 'departmentId');
   const views = loadOperationalTasks_(ss).filter(function(task) {
     return clean_(task.recordState) !== 'DRAFT';
@@ -3443,7 +3451,7 @@ function buildDeanWeeklyReportHtml_(ss, recipientName) {
     greetingPrefix: 'Salam sejahtera',
     greeting: recipientName,
     intro: 'Berikut ialah laporan mingguan kepada Dekan bagi tugasan operasi PPS GGN: apa yang telah disiapkan, tugasan yang lewat, dan tugasan yang dirancang.',
-    bodyHtml: summary + blocks,
+    bodyHtml: summary + blocks + (calendarHtml || ''),
     footerNote: 'Laporan mingguan ini dihantar secara automatik kepada Dekan setiap Khamis, 4:30 petang.'
   });
   return {
@@ -3463,12 +3471,17 @@ function previewDeanWeeklyReport() {
   const ss = context.ss;
   assertOrgReady_(ss);
   const recipients = deanOfficers_(ss);
-  const report = buildDeanWeeklyReportHtml_(ss, recipients.length ? recipients[0].name : 'Dekan');
   const todayKey = digestDateKey_();
+  const calendar = readTaskMailCalendar_(todayKey);
+  const to = recipients.map(function (recipient) { return recipient.email; });
+  const cc = deanReportCc_(calendar, to);
+  const report = buildDeanWeeklyReportHtml_(ss, recipients.length ? recipients[0].name : 'Dekan',
+    taskMailCalendarHtml_(calendar, to.concat(cc, [context.identity.email])));
   return response_({
     html: previewEmailHtml_(report.html),
     from: MODULE_MAIL_FROM_,
-    to: recipients.map(function(r) { return r.email; }),
+    to: to,
+    cc: cc,
     subject: '[GGN] Laporan Mingguan Dekan · ' + todayKey,
     counts: { total: report.total, completed: report.completed, overdue: report.overdue, planned: report.planned, cancelled: report.cancelled }
   });
@@ -3499,24 +3512,24 @@ function sendWeeklyDeanReport(force) {
     return response_({ sent: 0, skipped: true, reason: 'Tiada pelantikan Dekan aktif.' });
   }
   const subject = '[GGN] Laporan Mingguan Dekan · ' + todayKey;
-  let sent = 0;
-  let lastError = '';
-  let counts = null;
-  recipients.forEach(function(recipient) {
-    const report = buildDeanWeeklyReportHtml_(ss, recipient.name);
-    counts = { total: report.total, completed: report.completed, overdue: report.overdue, planned: report.planned, cancelled: report.cancelled };
-    try {
-      sendModuleMail_({ to: recipient.email, subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
-      sent += 1;
-    } catch (error) {
-      lastError = String(error && error.message || error);
-      writeAudit_(ss, 'DeanReport', todayKey, 'SEND_FAILED', '', '', context.identity, { recipient: recipient.email, error: lastError });
-    }
-  });
-  if (!sent) throw new Error('Laporan mingguan Dekan gagal dihantar: ' + lastError);
+  const to = recipients.map(function (recipient) { return recipient.email; });
+  const calendar = readTaskMailCalendar_(todayKey);
+  const cc = deanReportCc_(calendar, to);
+  if (to.length + cc.length > 50) throw new Error('Senarai penerima laporan Dekan melebihi had 50 penerima bagi satu emel.');
+  const report = buildDeanWeeklyReportHtml_(ss, recipients.map(function (recipient) { return recipient.name; }).join(' / '),
+    taskMailCalendarHtml_(calendar, to.concat(cc)));
+  const counts = { total: report.total, completed: report.completed, overdue: report.overdue, planned: report.planned, cancelled: report.cancelled };
+  try {
+    sendModuleMail_({ to: to.join(','), cc: cc.join(','), subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
+  } catch (error) {
+    writeAudit_(ss, 'DeanReport', todayKey, 'SEND_FAILED', '', '', context.identity, { error: String(error && error.message || error) });
+    throw error;
+  }
   props.setProperty('LAST_DEAN_REPORT_DATE', todayKey);
-  writeAudit_(ss, 'DeanReport', todayKey, 'SENT', '', '', context.identity, { recipients: recipients.map(function(r) { return r.email; }), sent: sent, counts: counts });
-  return response_({ sent: sent, recipients: recipients.map(function(r) { return r.email; }), date: todayKey, counts: counts });
+  writeAudit_(ss, 'DeanReport', todayKey, 'SENT', '', '', context.identity, {
+    recipients: to, sent: 1, ccCount: cc.length, calendarAvailable: !!calendar, counts: counts
+  });
+  return response_({ sent: 1, recipients: to, ccCount: cc.length, date: todayKey, counts: counts });
 }
 
 /** Admin: sends the weekly Dean report as a test to one address (no trigger property touched). */
@@ -3527,8 +3540,9 @@ function sendDeanReportTestMail(toEmail) {
   assertOrgReady_(ss);
   const to = email_(toEmail || context.identity.email, 'toEmail');
   const officers = deanOfficers_(ss);
-  const report = buildDeanWeeklyReportHtml_(ss, officers.length ? officers[0].name : 'Dekan');
   const todayKey = digestDateKey_();
+  const report = buildDeanWeeklyReportHtml_(ss, officers.length ? officers[0].name : 'Dekan',
+    taskMailCalendarHtml_(readTaskMailCalendar_(todayKey), [to]));
   const subject = '[GGN] UJIAN · Laporan Mingguan Dekan · ' + todayKey;
   sendModuleMail_({ to: to, subject: subject, htmlBody: report.html, inlineImages: moduleMailInlineImages_() });
   writeAudit_(ss, 'DeanReport', todayKey, 'TEST_SENT', '', '', context.identity, { to: to });
@@ -3643,6 +3657,7 @@ function sendDigestTestMail(toEmail) {
   if (!canManageDigest_(context)) throw new Error('Hanya PPS Admin boleh menghantar emel ujian.');
   const ss = context.ss;
   const to = email_(toEmail || context.identity.email, 'toEmail');
+  const todayKey = digestDateKey_();
   const tasks = loadOperationalTasks_(ss).filter(function(task) { return clean_(task.recordState) === 'PUBLISHED' && clean_(task.status) !== 'COMPLETED'; });
   const view = tasks.map(function(task) { return taskView_(task, { email: to }, {}); });
   const overdue = view.filter(function(t) { return t.deadlineHealth === 'OVERDUE'; });
@@ -3650,8 +3665,8 @@ function sendDigestTestMail(toEmail) {
   const html = buildDigestHtml_('Aman (ujian)', 'Ini emel UJIAN bagi digest harian. Dalam penghantaran sebenar, setiap penerima menerima satu emel dengan senarai tugasan masing-masing.', [
     { title: 'Tertunggak (' + overdue.length + ' keseluruhan)', tasks: overdue.slice(0, 6), includeRecipient: true },
     { title: 'Aktif (' + active.length + ' keseluruhan)', tasks: active.slice(0, 6), includeRecipient: true }
-  ], 'Ujian dihantar kepada ' + to + '. Trigger harian 8:30 pagi (Ahad–Khamis) akan menghantar secara automatik.');
-  const todayKey = digestDateKey_();
+  ], 'Ujian dihantar kepada ' + to + '. Trigger harian 8:30 pagi (Ahad–Khamis) akan menghantar secara automatik.',
+  taskMailCalendarHtml_(readTaskMailCalendar_(todayKey), [to]));
   sendModuleMail_({ to: to, subject: '[GGN] UJIAN · Digest Tugasan Harian · ' + todayKey, htmlBody: html, inlineImages: moduleMailInlineImages_() });
   writeAudit_(ss, 'Digest', todayKey, 'TEST_SENT', '', '', context.identity, { to: to });
   return response_({ sent: true, to: to, from: MODULE_MAIL_FROM_ });
