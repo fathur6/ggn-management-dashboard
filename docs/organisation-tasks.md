@@ -768,12 +768,14 @@ patch was caught and fixed in the same session.
 
 ## Leave calendar in scheduled mail
 
-Daily task digests and Thursday's 16:30 MYT Dean report can include the
-current Malaysian calendar month: Ahad–Sabtu, day cards, counts, coloured
-categories and a date list. The HTML is static; the calendar link opens the
-interactive view. Only confirmed entries are exported. Sensitive categories
-use the Leave Tracking display-mode mask, and reasons, notes and source
-references are omitted.
+Daily task digests and Thursday's 16:30 MYT Dean report include a rolling
+two-week view: the current Malaysian day plus the next 13 days (14 days,
+crossing month ends). The email shows an Ahad–Sabtu calendar grid in two rows
+starting from the current day's weekday, day cards, counts, coloured
+categories, and a **Senarai cuti 2 minggu** list for the same window. The HTML
+is static; the calendar link opens the interactive view. Only confirmed entries
+are exported. Sensitive categories use the Leave Tracking display-mode mask,
+and reasons, notes and source references are omitted.
 
 Deployment setup (both projects):
 
@@ -785,17 +787,18 @@ Deployment setup (both projects):
    Script projects. The existing Leave Tracking scheduled sync writes cell
    `A1`; Dashboard reads it once per mail run. Keep the existing
    `LEAVE_CALENDAR_EMBED_URL` for the interactive link.
-3. Verify a scheduled source sync produces a current-month snapshot, then
-   review the Dean preview's `to` and `cc` against the current PPS directory.
-   Verify staff have institutional email addresses in `Staff` and calendar
-   access in `Users_Roles`. Run single-address test mail before allowing the
-   first all-staff Thursday send. Test helpers never CC the directory.
+3. Verify a scheduled source sync produces a current rolling-window snapshot
+   (`version: 2`, `windowStart`, `windowEnd`), then review the Dean preview's
+   `to` and `cc` against the current PPS directory. Verify staff have
+   institutional email addresses in `Staff` and calendar access in
+   `Users_Roles`. Run single-address test mail before allowing the first
+   all-staff Thursday send. Test helpers never CC the directory.
 
 The weekly report is sent once, with active Dean appointments in **To** and
 active PPS staff with valid UniSZA addresses in **CC** (deduplicated, excluding
 Dean recipients and the sending alias). One message is limited to 50 total
-recipients. A snapshot older than two hours or for a different month is
-ignored. If unavailable, the Dean still receives the task report without CC;
+recipients. A snapshot older than two hours, or whose window does not start on
+the send date, is ignored. If unavailable, the Dean still receives the task report without CC;
 if any To/CC recipient lacks calendar access, all get a calendar link instead
 of inline leave records. The audit records the CC count and snapshot availability.
 
