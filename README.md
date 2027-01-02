@@ -37,6 +37,7 @@ The dashboard database id is **not** stored in this repository. Configure it onc
 2. Go to **Project Settings → Script properties**.
 3. Add property `SPREADSHEET_ID` with the id of the GGN database spreadsheet (the string between `/d/` and `/edit` in the sheet URL).
 4. Also add `ADMIN_EMAILS` (comma-separated) for the first workspace initialization.
+5. For the read-only **Beban Penyeliaan** module, add a separate property `SUPERVISION_SPREADSHEET_ID` with the id of the dedicated supervision source spreadsheet. Leave `SPREADSHEET_ID` unchanged for the other modules.
 
 `Code.gs` resolves the id via `getExecutionSpreadsheetId_()`. A legacy fallback constant remains temporarily and should be deleted once `SPREADSHEET_ID` is verified in production.
 
@@ -64,6 +65,31 @@ registers, a personal task workspace, an archive and in-app notifications.
 
 Full design, permission matrix, lifecycle, migration and rollback notes:
 [docs/organisation-tasks.md](docs/organisation-tasks.md).
+
+## 📊 Beban Penyeliaan (Read-only)
+
+Sidebar: **Beban Penyeliaan**. A read-only module backed by the dedicated
+Google Sheet configured with Script Property `SUPERVISION_SPREADSHEET_ID`
+(separate from `SPREADSHEET_ID`). It reads pre-aggregated supervision counts
+from `Bil Penyeliaan Aktif New`, optional roster coverage from
+`BIl Staf Akademik Aktif`, uses `Bil Penyeliaan Aktif` for reconciliation only,
+and excludes the two co-supervisor reference tabs from aggregation.
+
+* **Beban Penyeliaan Mengikut Fakulti** — sortable heatmap rows with printed
+  counts, relative low-to-high scale, and roster average/zero-assignment
+  metrics when roster coverage is available.
+* **Beban Penyeliaan Mengikut Bidang NEC** — faculty × full NEC label heatmap
+  with row/column totals and hover/keyboard-focus details.
+* Filters: `Semua` / `Penyelia Utama` / `Penyelia Bersama`, separate
+  `Status Staf`, `Fakulti` and `Bidang NEC`. Unit: `tugasan penyeliaan`.
+* Server enforces existing dashboard access rules per request, reads source
+  rows in batches and returns aggregate counts only (no names, identity numbers
+  or raw rows).
+* Missing/empty source shows **Data penyeliaan belum disediakan**. Missing
+  roster is labelled **Liputan roster tidak tersedia** (not zero).
+
+Import/configuration steps, counting rules, flag policies and verification
+results: [docs/beban-penyeliaan.md](docs/beban-penyeliaan.md).
 
 ## 🌐 Dashboard Features
 * **Role-Based Access Control (RBAC):** Separate views for General Staff (Read-only) and PPS Admins (Full Access).

@@ -81,7 +81,7 @@ function resolveAccess_() {
   return { ok: true, email: email };
 }
 
-const APP_VIEWS_ = ['ringkasan', 'projek', 'org', 'timeline', 'pencapaian', 'kalendar', 'tetapan'];
+const APP_VIEWS_ = ['ringkasan', 'projek', 'org', 'penyeliaan', 'timeline', 'pencapaian', 'kalendar', 'tetapan'];
 
 function doGet(event) {
   const access = resolveAccess_();

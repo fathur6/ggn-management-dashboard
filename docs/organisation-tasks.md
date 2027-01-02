@@ -524,22 +524,22 @@ quick links to the main app and the PPS portal.
   remains per guide and works where third-party cookies are allowed; users
   whose browser blocks them can use the fallback link. No anonymous proxy or
   auth bypass was added.
-- **Blocked-embed fallback & 401 guidance (v67):** both `index.html`
-  (`CalendarView`) and `board.html` watch the iframe `onLoad`; if the embed
-  does not post its `ggn-leave-calendar-height` message within 12 seconds
-  (typical of Google 401/ServiceLogin when third-party cookies are blocked),
-  the iframe is replaced by an amber help card. The card explains the usual
-  causes (cookie pihak ketiga / akaun belum dibenarkan) and offers:
-  **Benarkan Cookie Pihak Ketiga** (opens step-by-step instructions and
-  attempts to copy `chrome://settings/content/cookies` via the Clipboard API
-  with `execCommand('copy')` fallback), **Cuba Muat Semula**
-  (remounts the iframe and restarts detection), and **Buka dalam tab baharu**
-  (fallback URL). A valid height message cancels the timer and clears the
-  failure state. This is a graceful degradation only: no cookies or browser
-  settings are changed programmatically and no proxy/auth bypass is added.
-  Static checks now 19 (adds failure-UI assertions for both pages). Live
-  harness check (2026-12-25): after 12s without height message, the board
-  card switched to the help UI and the guidance panel/button worked.
+- **Blocked-embed fallback & 401 guidance (v67; revised v72):** both `index.html`
+  and `board.html` originally watched the iframe `onLoad` and replaced the embed
+  with an amber help card if the `ggn-leave-calendar-height` message did not
+  arrive within 12 seconds. In real Apps Script navigation the calendar renders
+  inside nested sandbox frames, so the child's `postMessage` targets the
+  intermediate frame rather than the Dashboard window; the timer therefore
+  fired on every load and hid a working calendar. v72 removes that timeout and
+  keeps the iframe mounted. The card keeps the fallback **Buka Kalendar Cuti
+  dalam tab baharu** link, a manual **Muat semula kalendar** button (remounts
+  the iframe via a nonce), and a collapsible **Bantuan paparan** panel
+  explaining the typical causes (cookie pihak ketiga / akaun belum dibenarkan)
+  with the **Buka / Salin URL Tetapan** helper for
+  `chrome://settings/content/cookies`. This remains graceful degradation only:
+  no cookies or browser settings are changed programmatically and no
+  proxy/auth bypass is added. Static checks now cover keeping the iframe
+  mounted and the manual reload/troubleshooting controls for both pages.
 
 ## Overdue badge colours on position cards (v60)
 

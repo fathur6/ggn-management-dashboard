@@ -21,7 +21,7 @@
             },
             colors: {
               ink: "#15223a",
-              canvas: "#f5f7fb",
+              canvas: "#f6f5f4",
               cobalt: "#2856d7",
               mint: "#16a679",
               amber: "#d98d13",
@@ -35,16 +35,119 @@
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
     <style>
-      body { margin: 0; background: #f5f7fb; color: #15223a; }
+      :root {
+        /* PPS GGN identity blue + Notion-inspired calm surface/type tokens */
+        --ggn-primary: #2856d7;
+        --ggn-primary-active: #1f43b3;
+        --ggn-primary-ink: #2856d7;
+        --ggn-primary-soft: #edf2ff;
+        --ggn-on-primary: #ffffff;
+        --ggn-secondary: #15223a;
+        --ggn-canvas: #f6f5f4;
+        --ggn-surface: #ffffff;
+        --ggn-surface-soft: #faf9f8;
+        --ggn-ink: #15223a;
+        --ggn-ink-secondary: #3d4656;
+        --ggn-ink-muted: #615d59;
+        --ggn-ink-faint: #8f8b86;
+        --ggn-hairline: #e6e6e6;
+        --ggn-hairline-strong: #d8d6d3;
+        --ggn-skeleton-a: #ecebe9;
+        --ggn-skeleton-b: #f8f7f6;
+        --ggn-focus: #7b9cff;
+        --ggn-radius-xs: 4px;
+        --ggn-radius-sm: 5px;
+        --ggn-radius-md: 8px;
+        --ggn-radius-lg: 12px;
+        --ggn-radius-xl: 16px;
+        --ggn-radius-full: 9999px;
+        --ggn-shadow-soft: rgba(0,0,0,0.01) 0 0.175px 1.041px, rgba(0,0,0,0.02) 0 0.8px 2.925px, rgba(0,0,0,0.027) 0 2.025px 7.847px, rgba(0,0,0,0.04) 0 4px 18px;
+        --ggn-shadow-elevated: rgba(0,0,0,0.03) 0 2px 5px, rgba(0,0,0,0.05) 0 12px 28px, rgba(0,0,0,0.08) 0 23px 52px;
+        --ggn-font: Manrope, Inter, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+      }
+      body { margin: 0; background: var(--ggn-canvas); color: var(--ggn-ink); font-family: var(--ggn-font); }
       button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
-        outline: 3px solid #9bb4ff; outline-offset: 2px;
+        outline: 2px solid var(--ggn-focus); outline-offset: 2px;
       }
       .kanban-scroll { scrollbar-color: #c5cfdf transparent; scrollbar-width: thin; }
       .field {
-        width: 100%; border-radius: .5rem; border: 1px solid #cbd5e1;
-        padding: .5rem .75rem; font-size: .875rem; font-weight: 500; background: #fff;
+        width: 100%; border-radius: var(--ggn-radius-xs); border: 1px solid var(--ggn-hairline-strong);
+        padding: .5rem .625rem; font-size: .8125rem; font-weight: 500; background: var(--ggn-surface); color: var(--ggn-ink);
       }
       .scroll-thin { scrollbar-width: thin; scrollbar-color: #c5cfdf transparent; }
+
+      /* ---- reusable design-system primitives (PPS GGN) ---- */
+      .ggn-sidebar { background: var(--ggn-surface); border-right: 1px solid var(--ggn-hairline); }
+      .ggn-sidebar-brand { padding: 20px 20px 16px; }
+      .ggn-brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--ggn-radius-lg); background: var(--ggn-primary); color: var(--ggn-on-primary); font-size: 14px; font-weight: 800; box-shadow: var(--ggn-shadow-soft); }
+      .ggn-sidebar-eyebrow { font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ggn-primary-ink); }
+      .ggn-sidebar-title { margin: 2px 0 0; font-size: 14px; font-weight: 700; line-height: 1.2; letter-spacing: -.1px; color: var(--ggn-ink); }
+      .ggn-nav { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; }
+      .ggn-nav-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; color: var(--ggn-ink-secondary); border-radius: var(--ggn-radius-md); padding: 10px 12px; font-family: var(--ggn-font); font-size: 13px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+      .ggn-nav-item:hover { background: var(--ggn-surface-soft); color: var(--ggn-ink); }
+      .ggn-nav-item[aria-current="page"] { background: var(--ggn-primary-soft); color: var(--ggn-primary-ink); font-weight: 700; box-shadow: inset 3px 0 0 var(--ggn-primary); }
+      .ggn-sidebar-footer { border-top: 1px solid var(--ggn-hairline); padding: 16px; }
+      .ggn-topbar { background: rgba(255,255,255,.94); border-bottom: 1px solid var(--ggn-hairline); backdrop-filter: blur(12px); }
+      .ggn-page-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.3px; color: var(--ggn-ink); }
+      .ggn-page-subtitle { margin: 2px 0 0; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--ggn-ink-muted); }
+      .ggn-card { background: var(--ggn-surface); border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); padding: 24px; }
+      .ggn-stat-card { background: var(--ggn-surface); border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); padding: 20px; }
+      .ggn-card-title { font-size: 14px; font-weight: 700; line-height: 1.3; letter-spacing: -.1px; color: var(--ggn-ink); }
+      .ggn-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; border: 1px solid transparent; border-radius: var(--ggn-radius-full); padding: 8px 14px; font-family: var(--ggn-font); font-size: 12px; font-weight: 700; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease; }
+      .ggn-btn:active { transform: scale(.98); }
+      .ggn-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+      .ggn-btn-primary { background: var(--ggn-primary); color: var(--ggn-on-primary); box-shadow: 0 1px 2px rgba(40,86,215,.18); }
+      .ggn-btn-primary:hover { background: var(--ggn-primary-active); }
+      .ggn-btn-secondary { background: var(--ggn-surface); color: var(--ggn-ink); border-color: var(--ggn-hairline); box-shadow: var(--ggn-shadow-soft); }
+      .ggn-btn-secondary:hover { background: var(--ggn-surface-soft); }
+      .ggn-btn-utility { background: var(--ggn-surface); color: var(--ggn-ink); border-color: var(--ggn-hairline); border-radius: var(--ggn-radius-md); min-height: 32px; padding: 6px 12px; font-size: 12px; font-weight: 600; box-shadow: none; }
+      .ggn-btn-utility:hover { background: var(--ggn-surface-soft); }
+      .ggn-btn-ghost { background: transparent; color: var(--ggn-ink-muted); border-color: transparent; border-radius: var(--ggn-radius-md); min-height: 32px; padding: 6px 10px; font-size: 12px; font-weight: 600; }
+      .ggn-btn-ghost:hover { background: var(--ggn-surface-soft); color: var(--ggn-ink); }
+      .ggn-icon-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--ggn-radius-full); border: 1px solid var(--ggn-hairline); background: var(--ggn-surface); color: var(--ggn-ink); font-size: 14px; font-weight: 700; cursor: pointer; }
+      .ggn-icon-btn:hover { background: var(--ggn-surface-soft); }
+      .ggn-mini-btn { display: inline-flex; flex: 1; align-items: center; justify-content: center; min-height: 30px; padding: 4px 8px; border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-full); background: var(--ggn-surface); color: var(--ggn-ink-secondary); font-family: var(--ggn-font); font-size: 10px; font-weight: 700; line-height: 1.2; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+      .ggn-mini-btn:hover { background: var(--ggn-surface-soft); color: var(--ggn-ink); }
+      .ggn-mini-btn-primary { background: var(--ggn-primary); border-color: var(--ggn-primary); color: var(--ggn-on-primary); }
+      .ggn-mini-btn-primary:hover { background: var(--ggn-primary-active); color: var(--ggn-on-primary); }
+      .ggn-mini-btn:disabled { opacity: .4; cursor: not-allowed; }
+      .ggn-tabs { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); background: var(--ggn-surface-soft); }
+      .ggn-tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; color: var(--ggn-ink-muted); border-radius: var(--ggn-radius-md); padding: 8px 12px; font-family: var(--ggn-font); font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+      .ggn-tab:hover { background: rgba(0,0,0,.04); color: var(--ggn-ink); }
+      .ggn-tab.is-active { background: var(--ggn-surface); color: var(--ggn-primary-ink); font-weight: 700; box-shadow: var(--ggn-shadow-soft); }
+      .ggn-drawer-backdrop { background: rgba(21,34,58,.34); backdrop-filter: blur(2px); }
+      .ggn-drawer-panel { background: var(--ggn-surface); border-left: 1px solid var(--ggn-hairline); box-shadow: var(--ggn-shadow-elevated); }
+      .ggn-modal-panel { background: var(--ggn-surface); border: 1px solid var(--ggn-hairline); box-shadow: var(--ggn-shadow-elevated); }
+      .ggn-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--ggn-hairline); }
+      .ggn-drawer-eyebrow { font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ggn-ink-faint); }
+      .ggn-position-summary { background: var(--ggn-surface-soft); border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); padding: 20px; }
+      .ggn-task-row { width: 100%; border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-md); background: var(--ggn-surface); padding: 12px; text-align: left; cursor: pointer; transition: background .15s ease, border-color .15s ease, box-shadow .15s ease; }
+      .ggn-task-row:hover { background: var(--ggn-surface-soft); border-color: var(--ggn-hairline-strong); box-shadow: var(--ggn-shadow-soft); }
+      .ggn-task-row:focus-visible { outline: 2px solid var(--ggn-focus); outline-offset: 2px; }
+      .ggn-empty { border: 1px dashed var(--ggn-hairline-strong); border-radius: var(--ggn-radius-md); background: var(--ggn-surface-soft); padding: 20px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--ggn-ink-muted); }
+      .ggn-state-card { border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); background: var(--ggn-surface); padding: 20px; }
+      .ggn-state-error { border-color: #f1c6cf; background: #fff7f8; color: #8f1d38; }
+      .ggn-loading-card { border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-lg); background: var(--ggn-surface); padding: 24px; }
+      .ggn-loading-row { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ggn-ink-muted); }
+      .ggn-spinner { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: var(--ggn-radius-full); border: 2px solid var(--ggn-hairline); border-top-color: var(--ggn-primary); animation: ggn-spin .8s linear infinite; }
+      .ggn-spinner-lg { width: 40px; height: 40px; border-width: 4px; }
+      .ggn-skeleton { background: linear-gradient(90deg, var(--ggn-skeleton-a) 25%, var(--ggn-skeleton-b) 37%, var(--ggn-skeleton-a) 63%); background-size: 400% 100%; animation: ggn-shimmer 1.4s ease infinite; border-radius: var(--ggn-radius-sm); }
+      .ggn-skeleton-line { height: 8px; }
+      .ggn-skeleton-title { height: 12px; width: 68%; }
+      .ggn-skeleton-meta { height: 8px; width: 42%; }
+      .ggn-skeleton-bar { height: 6px; width: 100%; }
+      .ggn-skeleton-row { border: 1px solid var(--ggn-hairline); border-radius: var(--ggn-radius-md); background: var(--ggn-surface); padding: 12px; }
+      @keyframes ggn-spin { to { transform: rotate(360deg); } }
+      @keyframes ggn-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+      @media (max-width: 640px) {
+        .ggn-card { padding: 16px; }
+        .ggn-btn { min-height: 44px; }
+        .ggn-btn-utility { min-height: 40px; }
+        .ggn-btn-ghost { min-height: 44px; }
+        .ggn-mini-btn { min-height: 40px; font-size: 11px; }
+        .ggn-page-title { font-size: 18px; }
+        .ggn-drawer-panel { padding: 20px; }
+      }
 
       /* ---- dark theme (toggled on <html class="dark">) ---- */
       html.dark body { background: #0b1220; color: #e2e8f0; }
@@ -78,6 +181,27 @@
       html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-50\/70:hover, html.dark .hover\:bg-slate-100:hover, html.dark .hover\:bg-slate-200:hover { background-color: #18263c !important; }
       html.dark .hover\:bg-slate-50\/70 { background-color: transparent; }
       html.dark .bg-white\/95, html.dark .bg-white\/70, html.dark .bg-white\/60 { background-color: rgba(17,28,46,.92) !important; }
+      html.dark {
+        --ggn-canvas: #0b1220;
+        --ggn-surface: #111c2e;
+        --ggn-surface-soft: #0f1a2b;
+        --ggn-ink: #e6edf7;
+        --ggn-ink-secondary: #d3deee;
+        --ggn-ink-muted: #93a4bf;
+        --ggn-ink-faint: #8fa3bf;
+        --ggn-hairline: #22324c;
+        --ggn-hairline-strong: #2f425f;
+        --ggn-primary-ink: #9db8ff;
+        --ggn-primary-soft: #12284a;
+        --ggn-skeleton-a: #18263c;
+        --ggn-skeleton-b: #22324c;
+        --ggn-shadow-soft: rgba(0,0,0,.25) 0 1px 2px;
+        --ggn-shadow-elevated: rgba(0,0,0,.45) 0 18px 44px;
+      }
+      html.dark .ggn-topbar { background: rgba(17,28,46,.94); }
+      html.dark .ggn-tab:hover { background: rgba(255,255,255,.06); }
+      html.dark .ggn-state-error { background: #3a1622; border-color: #5a2333; color: #fda4af; }
+      html.dark .ggn-task-row:hover { background: var(--ggn-surface-soft); }
       .overdue-badge { border-radius: 0.25rem; padding: 1px 6px; font-size: 9px; line-height: 1.4; font-weight: 700; background: transparent; color: #111827; }
       html:not(.dark) .overdue-badge.is-overdue { color: #be123c; }
       html.dark .overdue-badge { color: #ffffff; }
@@ -141,6 +265,7 @@
         { key: "ringkasan", label: "Ringkasan", icon: "▦" },
         { key: "projek", label: "Projek & Skop", icon: "▤" },
         { key: "org", label: "Organisasi & Tugasan", icon: "◈" },
+        { key: "penyeliaan", label: "Beban Penyeliaan", icon: "▥" },
         { key: "timeline", label: "Timeline", icon: "▭" },
         { key: "pencapaian", label: "Pencapaian", icon: "◔" },
         { key: "kalendar", label: "Kalendar", icon: "▢" },
@@ -442,6 +567,8 @@
         }));
       }
 
+<?!= include('SupervisionView') ?>
+
       /* ------------------------------------------------------------------ *
        * App
        * ------------------------------------------------------------------ */
@@ -453,7 +580,7 @@
         const [view, setView] = useState(function () {
           const meta = document.querySelector('meta[name="app-initial-view"]');
           const requested = meta ? String(meta.getAttribute("content") || "").toLowerCase() : "";
-          return ["ringkasan", "projek", "org", "timeline", "pencapaian", "kalendar", "tetapan"].indexOf(requested) === -1 ? "ringkasan" : requested;
+          return ["ringkasan", "projek", "org", "penyeliaan", "timeline", "pencapaian", "kalendar", "tetapan"].indexOf(requested) === -1 ? "ringkasan" : requested;
         });
         const [navOpen, setNavOpen] = useState(false);
         const [department, setDepartment] = useState("Semua Jabatan");
@@ -581,6 +708,7 @@
                 {view === "timeline" && <Timeline {...shared} />}
                 {view === "pencapaian" && <Achievements {...shared} />}
                 {view === "kalendar" && <CalendarView {...shared} />}
+                {view === "penyeliaan" && <SupervisionModule />}
                 {orgMounted && (
                   <div className={view === "org" ? "" : "hidden"}>
                     <OrgModule data={data} active={view === "org"} openTaskId={pendingOrgTask} onTaskOpened={() => setPendingOrgTask(null)}
@@ -664,36 +792,33 @@
        * ------------------------------------------------------------------ */
       function Sidebar({ view, onNavigate, user, open, onClose }) {
         const content = (
-          <div className="flex h-full w-60 flex-none flex-col border-r border-slate-200 bg-white">
-            <div className="flex items-center gap-3 px-5 py-5">
-              <div className="grid h-9 w-9 place-items-center rounded-xl bg-cobalt text-sm font-extrabold text-white">P</div>
+          <div className="ggn-sidebar flex h-full w-60 flex-none flex-col">
+            <div className="ggn-sidebar-brand flex items-center gap-3">
+              <div className="ggn-brand-mark" aria-hidden="true">P</div>
               <div className="min-w-0">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-cobalt">PPS GGN</p>
-                <p className="truncate text-sm font-extrabold leading-tight">Pelan Taktikal</p>
+                <p className="ggn-sidebar-eyebrow">PPS GGN</p>
+                <p className="ggn-sidebar-title truncate">Pelan Taktikal</p>
               </div>
             </div>
-            <nav className="flex-1 space-y-1 px-3" aria-label="Navigasi utama">
+            <nav className="ggn-nav flex-1" aria-label="Navigasi utama">
               {NAV.map((item) => (
                 <button
                   key={item.key}
                   onClick={() => onNavigate(item.key)}
                   aria-current={view === item.key ? "page" : undefined}
-                  className={
-                    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition " +
-                    (view === item.key ? "bg-blue-50 text-cobalt" : "text-slate-600 hover:bg-slate-100 hover:text-ink")
-                  }
+                  className="ggn-nav-item"
                 >
                   <span aria-hidden="true" className="w-4 text-center opacity-70">{item.icon}</span>
-                  <span className="flex-1 text-left">{item.label}</span>
+                  <span className="flex-1">{item.label}</span>
                 </button>
               ))}
             </nav>
-            <div className="border-t border-slate-200 px-4 py-4">
+            <div className="ggn-sidebar-footer">
               {user.displayName && user.displayName.trim().toLowerCase() !== String(user.email).trim().toLowerCase() && (
                 <p className="truncate text-xs font-bold">{user.displayName}</p>
               )}
               <p className="truncate text-[11px] font-semibold text-slate-600" title={user.email}>{user.email}</p>
-              <p className="text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{ROLE_LABEL[user.role] || user.role}</p>
             </div>
           </div>
         );
@@ -702,7 +827,7 @@
             <div className="hidden lg:block">{content}</div>
             {open && (
               <div className="fixed inset-0 z-40 flex lg:hidden">
-                <div className="absolute inset-0 bg-ink/40" onClick={onClose} aria-hidden="true" />
+                <div className="ggn-drawer-backdrop absolute inset-0" onClick={onClose} aria-hidden="true" />
                 <div className="relative">{content}</div>
               </div>
             )}
@@ -715,30 +840,32 @@
           ringkasan: ["Ringkasan Pencapaian", "Gambaran suku semasa merentas unit"],
           projek: ["Projek & Skop", "Projek legasi, inisiatif dan tugasan"],
           org: ["Organisasi & Tugasan", "Struktur, arahan dan kemajuan tugasan operasi"],
+          penyeliaan: ["Beban Penyeliaan", "Taburan tugasan penyeliaan mengikut fakulti dan bidang NEC"],
           tetapan: ["Tetapan", "Pengguna, peranan dan panduan"],
           timeline: ["Timeline", "Garis masa projek mengikut suku"],
           pencapaian: ["Pencapaian", "Sasaran vs sebenar mengikut suku dan unit"],
           kalendar: ["Kalendar", "Tarikh asal, siap sebenar, tugasan dan milestone"],
         }[view] || ["Ruang Kerja", ""];
         return (
-          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-            <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <header className="ggn-topbar sticky top-0 z-20">
+            <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
               <div className="flex min-w-0 items-center gap-3">
-                <button onClick={onMenu} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-bold lg:hidden" aria-label="Buka menu">☰</button>
+                <button onClick={onMenu} className="ggn-icon-btn lg:hidden" aria-label="Buka menu">☰</button>
                 <div className="min-w-0">
-                  <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">{title[0]}</h1>
-                  <p className="truncate text-xs text-slate-500">{title[1]}</p>
+                  <h1 className="ggn-page-title truncate">{title[0]}</h1>
+                  <p className="ggn-page-subtitle truncate">{title[1]}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <ThemeToggle />
-                <button onClick={() => window.print()} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Cetak</button>
-                <button onClick={onGuide} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 sm:block">Panduan</button>
-                <button onClick={onReload} disabled={busy} className="whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                  {busy ? "Menyegarkan..." : "Muat semula"}
+                <button onClick={() => window.print()} className="ggn-btn ggn-btn-utility hidden sm:inline-flex">Cetak</button>
+                <button onClick={onGuide} className="ggn-btn ggn-btn-utility hidden sm:inline-flex">Panduan</button>
+                <button onClick={onReload} disabled={busy} className="ggn-btn ggn-btn-utility whitespace-nowrap" aria-label={busy ? "Menyegarkan" : "Muat semula"}>
+                  <span className="hidden sm:inline">{busy ? "Menyegarkan..." : "Muat semula"}</span>
+                  <span className="sm:hidden" aria-hidden="true">↻</span>
                 </button>
                 <NotificationBell onOpenTask={onOpenOrgTask} />
-                <div className="grid h-9 w-9 place-items-center rounded-full bg-cobalt/10 text-xs font-extrabold text-cobalt" title={user.email}>
+                <div className="hidden h-9 w-9 place-items-center rounded-full bg-cobalt/10 text-xs font-extrabold text-cobalt sm:grid" title={user.email}>
                   {(user.displayName || user.email).slice(0, 1).toUpperCase()}
                 </div>
               </div>
@@ -788,7 +915,7 @@
                 ))}
               </div>
               {canManage && (
-                <button onClick={newInitiative} className="rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-700">
+                <button onClick={newInitiative} className="ggn-btn ggn-btn-primary">
                   + Inisiatif
                 </button>
               )}
@@ -966,8 +1093,8 @@
               </div>
               {canManage && (
                 <div className="flex gap-2">
-                  <button onClick={newInitiative} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">+ Inisiatif</button>
-                  <button onClick={newTask} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white">+ Tugasan</button>
+                  <button onClick={newInitiative} className="ggn-btn ggn-btn-secondary">+ Inisiatif</button>
+                  <button onClick={newTask} className="ggn-btn ggn-btn-primary">+ Tugasan</button>
                 </div>
               )}
             </section>
@@ -1347,20 +1474,18 @@
       function CalendarView({ legacy, tasks, milestones, onOpenOrgTask }) {
         const [opsTasks, setOpsTasks] = useState([]);
         const [leaveCalendarUrl, setLeaveCalendarUrl] = useState("");
-        const [leaveContentHeight, setLeaveContentHeight] = useState(680);
+        const [leaveContentHeight, setLeaveContentHeight] = useState(840);
         const [leaveEmbedWidth, setLeaveEmbedWidth] = useState(1280);
         const [leaveEmbedScale, setLeaveEmbedScale] = useState(1);
         const leaveFrameRef = useRef(null);
         const leaveEmbedRef = useRef(null);
-        const leaveHeightRef = useRef(680);
+        const leaveHeightRef = useRef(840);
         const leaveMeasuringRef = useRef(false);
         const leaveSuppressRef = useRef(0);
         const leaveMeasureTimerRef = useRef(null);
-        const [leaveFailed, setLeaveFailed] = useState(false);
+        const [leaveFrameNonce, setLeaveFrameNonce] = useState(0);
         const [leaveHelpOpen, setLeaveHelpOpen] = useState(false);
         const [leaveCopied, setLeaveCopied] = useState(false);
-        const leaveLoadedRef = useRef(false);
-        const leaveLoadTimerRef = useRef(null);
         useEffect(function () {
           let alive = true;
           serverCache.call("getOperationalTasks", [{ includeCompleted: true }], { ttl: 30000 })
@@ -1373,8 +1498,6 @@
           callServer("getLeaveCalendarEmbedUrl")
             .then(function (url) {
               if (alive && typeof url === "string") {
-                leaveLoadedRef.current = false;
-                setLeaveFailed(false);
                 setLeaveCalendarUrl(url);
               }
             })
@@ -1388,12 +1511,6 @@
             if (!frame || event.source !== frame.contentWindow) return;
             const data = event.data || {};
             if (data.type !== "ggn-leave-calendar-height" || !data.height) return;
-            leaveLoadedRef.current = true;
-            if (leaveLoadTimerRef.current) {
-              clearTimeout(leaveLoadTimerRef.current);
-              leaveLoadTimerRef.current = null;
-            }
-            setLeaveFailed(false);
             const nextHeight = Math.max(320, Math.min(1400, Number(data.height) || 0));
             if (Date.now() < leaveSuppressRef.current) return;
             const applyHeight = function (value) {
@@ -1423,7 +1540,6 @@
           return function () {
             window.removeEventListener("message", onMessage);
             if (leaveMeasureTimerRef.current) clearTimeout(leaveMeasureTimerRef.current);
-            if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
           };
         }, [leaveCalendarUrl]);
         useEffect(function () {
@@ -1506,16 +1622,8 @@
 
         const toneClass = { amber: "bg-amber", mint: "bg-mint", cobalt: "bg-cobalt", violet: "bg-violet-500" };
 
-        const startLeaveLoadWatch = function () {
-          if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
-          leaveLoadTimerRef.current = setTimeout(function () {
-            if (!leaveLoadedRef.current) setLeaveFailed(true);
-          }, 12000);
-        };
         const retryLeaveEmbed = function () {
-          leaveLoadedRef.current = false;
-          if (leaveLoadTimerRef.current) clearTimeout(leaveLoadTimerRef.current);
-          setLeaveFailed(false);
+          setLeaveFrameNonce(function (value) { return value + 1; });
           setLeaveHelpOpen(false);
           setLeaveCopied(false);
         };
@@ -1544,11 +1652,6 @@
           } catch (error) { /* clipboard unavailable */ }
           fallback();
         };
-        const openLeaveCookieHelp = function () {
-          setLeaveHelpOpen(true);
-          copyLeaveSettingsUrl();
-        };
-
         return (
           <>
           <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
@@ -1654,52 +1757,46 @@
               )}
             >
               <p className="mb-3 text-[11px] text-slate-500">Paparan baca sahaja daripada GGN Leave Tracking menggunakan sesi Google Workspace yang sama. Jika kalendar tidak dipaparkan dalam pelayar ini, gunakan pautan buka dalam tab baharu di atas.</p>
-              {leaveFailed ? (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  <p className="font-bold">Kalendar tidak dapat dipaparkan.</p>
-                  <p className="mt-1 text-xs leading-5">Punca biasa: pelayar menyekat cookie pihak ketiga (ralat 401), atau akaun anda belum dibenarkan dalam GGN Leave Tracking.</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={openLeaveCookieHelp} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white">Benarkan Cookie Pihak Ketiga</button>
-                    <button type="button" onClick={retryLeaveEmbed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Cuba Muat Semula</button>
-                    <a href={leaveCalendarUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Buka dalam tab baharu</a>
-                  </div>
-                  {leaveHelpOpen && (
-                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700">
-                      <p className="font-bold">Cara benarkan cookie pihak ketiga (Chrome / Comet / Edge):</p>
-                      <ol className="mt-1 list-decimal space-y-1 pl-4">
-                        <li>Buka <code className="rounded bg-slate-100 px-1">chrome://settings/content/cookies</code> di tab baharu, atau klik ikon kunci/tetapan di kiri bar alamat → <strong>Cookies dan data tapak</strong>.</li>
-                        <li>Di bahagian <strong>Tapak dibenarkan menggunakan cookie pihak ketiga</strong>, klik <strong>Tambah</strong>, masukkan <code className="rounded bg-slate-100 px-1">https://script.google.com</code>, kemudian simpan.</li>
-                        <li>Kembali ke halaman ini dan klik <strong>Cuba Muat Semula</strong>.</li>
-                      </ol>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={function () { try { window.open("chrome://settings/content/cookies", "_blank"); } catch (error) {} copyLeaveSettingsUrl(); }} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Buka / Salin URL Tetapan</button>
-                        <span className="text-[11px] text-slate-500">{leaveCopied ? "URL tetapan disalin — tampal di bar alamat pelayar." : "Klik butang untuk menyalin URL, atau taip URL di atas di bar alamat."}</span>
-                      </div>
-                    </div>
-                  )}
+              <section
+                ref={leaveEmbedRef}
+                className="ggn-leave-calendar-embed"
+                style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
+              >
+                <iframe
+                  key={leaveFrameNonce}
+                  id="ggn-leave-calendar-frame"
+                  ref={leaveFrameRef}
+                  src={leaveCalendarUrl}
+                  title="Kalendar Cuti PPS"
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="fullscreen"
+                  style={{
+                    width: leaveEmbedWidth + "px",
+                    height: leaveContentHeight + "px",
+                    transform: "scale(" + leaveEmbedScale + ")",
+                  }}
+                />
+              </section>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>Kalendar tidak muncul? Cuba muat semula atau semak bantuan paparan.</span>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={retryLeaveEmbed} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Muat semula kalendar</button>
+                  <button type="button" aria-expanded={leaveHelpOpen} onClick={function () { setLeaveHelpOpen(function (value) { return !value; }); }} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Bantuan paparan</button>
                 </div>
-              ) : (
-                <section
-                  ref={leaveEmbedRef}
-                  className="ggn-leave-calendar-embed"
-                  style={{ height: Math.round(leaveContentHeight * leaveEmbedScale) + "px" }}
-                >
-                  <iframe
-                    id="ggn-leave-calendar-frame"
-                    ref={leaveFrameRef}
-                    src={leaveCalendarUrl}
-                    title="Kalendar Cuti PPS"
-                    loading="lazy"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allow="fullscreen"
-                    onLoad={startLeaveLoadWatch}
-                    style={{
-                      width: leaveEmbedWidth + "px",
-                      height: leaveContentHeight + "px",
-                      transform: "scale(" + leaveEmbedScale + ")",
-                    }}
-                  />
-                </section>
+              </div>
+              {leaveHelpOpen && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  <p className="font-bold">Jika kalendar tetap tidak muncul:</p>
+                  <ol className="mt-1 list-decimal space-y-1 pl-4">
+                    <li>Buka halaman ini dalam tab baharu melalui pautan di atas, atau pastikan akaun UniSZA anda dibenarkan dalam GGN Leave Tracking.</li>
+                    <li>Jika pelayar menyekat cookie pihak ketiga, buka <code className="rounded bg-slate-100 px-1">chrome://settings/content/cookies</code>, tambah <code className="rounded bg-slate-100 px-1">https://script.google.com</code> di bahagian <strong>Tapak dibenarkan menggunakan cookie pihak ketiga</strong>, kemudian klik <strong>Muat semula kalendar</strong>.</li>
+                  </ol>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={function () { try { window.open("chrome://settings/content/cookies", "_blank"); } catch (error) {} copyLeaveSettingsUrl(); }} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700">Buka / Salin URL Tetapan</button>
+                    <span className="text-[11px] text-slate-500">{leaveCopied ? "URL tetapan disalin — tampal di bar alamat pelayar." : "Klik butang untuk menyalin URL, atau taip URL di atas di bar alamat."}</span>
+                  </div>
+                </div>
               )}
             </Card>
           )}
@@ -1723,7 +1820,7 @@
             <Card
               title="Pengguna dan peranan"
               action={data.user.role === "PPS_ADMIN" && (
-                <button onClick={newPerson} className="rounded-lg bg-cobalt px-3 py-1.5 text-xs font-bold text-white">+ Pengguna</button>
+                <button onClick={newPerson} className="ggn-btn ggn-btn-primary">+ Pengguna</button>
               )}
             >
               <div className="scroll-hint overflow-x-auto">
@@ -1873,7 +1970,7 @@
                     <button
                       disabled={busy || !dirty}
                       onClick={() => onSave({ initiativeId: initiative.initiativeId, version: Number(initiative.version), ...form })}
-                      className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                      className="ggn-btn ggn-btn-primary"
                     >
                       {busy ? "Menyimpan..." : "Simpan"}
                     </button>
@@ -1979,7 +2076,7 @@
                 <p className="text-xs font-bold">Import tugasan (CSV)</p>
                 <p className="text-[11px] text-slate-500">Imbas dahulu sebelum simpan. Baris bertindih (tajuk + penerima + tarikh sama) akan dilangkau.</p>
               </div>
-              <button onClick={template} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700">Muat templat</button>
+              <button onClick={template} className="ggn-btn ggn-btn-utility">Muat templat</button>
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <label className="block text-[11px] font-bold text-slate-600">
@@ -2011,7 +2108,7 @@
             {fileName && <p className="mt-1 text-[10px] text-slate-500">Fail: {fileName} · {csv.length} aksara</p>}
             <div className="mt-2 flex flex-wrap gap-2">
               <button disabled={!!busy} onClick={function () { run(true); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50">{busy === "preview" ? "Menyemak..." : "Imbas (dry run)"}</button>
-              <button disabled={!!busy} onClick={function () { run(false); }} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{busy === "import" ? "Mengimport..." : "Import sekarang"}</button>
+              <button disabled={!!busy} onClick={function () { run(false); }} className="ggn-btn ggn-btn-primary">{busy === "import" ? "Mengimport..." : "Import sekarang"}</button>
             </div>
             {error && <p className="mt-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
             {result && (
@@ -2164,7 +2261,7 @@
                 <select value={departmentId} onChange={function (e) { setDepartmentId(e.target.value); }} className="field max-w-[200px] text-[11px]" aria-label="Pilih jabatan carta">
                   {org.departments.map(function (d) { return <option key={d.departmentId} value={d.departmentId}>{d.nameMY}</option>; })}
                 </select>
-                <button onClick={function () { setEditing({ departmentId: departmentId, positionId: "", parentNodeId: "", displayOrder: 1, isActive: true }); }} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white">+ Nod</button>
+                <button onClick={function () { setEditing({ departmentId: departmentId, positionId: "", parentNodeId: "", displayOrder: 1, isActive: true }); }} className="ggn-btn ggn-btn-primary">+ Nod</button>
               </div>
             </div>
             {message && <p className="mt-2 rounded bg-emerald-50 p-2 text-[11px] text-emerald-800">{message}</p>}
@@ -2220,7 +2317,7 @@
                   </div>
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-                    <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : "Simpan nod"}</button>
+                    <button disabled={busy} className="ggn-btn ggn-btn-primary">{busy ? "Menyimpan..." : "Simpan nod"}</button>
                   </div>
                 </form>
               </Modal>
@@ -2271,7 +2368,7 @@
                 <p className="text-xs font-bold">Jawatan</p>
                 <p className="text-[11px] text-slate-500">Cipta jawatan baharu, sunting gelaran, atau nyahaktifkan.</p>
               </div>
-              <button onClick={function () { setEditing({ positionCode: "", titleMY: "", titleEN: "", description: "" }); }} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white">+ Jawatan</button>
+              <button onClick={function () { setEditing({ positionCode: "", titleMY: "", titleEN: "", description: "" }); }} className="ggn-btn ggn-btn-primary">+ Jawatan</button>
             </div>
             {message && <p className="mt-2 rounded bg-emerald-50 p-2 text-[11px] text-emerald-800">{message}</p>}
             {error && <p className="mt-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">{error}</p>}
@@ -2308,7 +2405,7 @@
                   </Field>
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-                    <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : "Simpan"}</button>
+                    <button disabled={busy} className="ggn-btn ggn-btn-primary">{busy ? "Menyimpan..." : "Simpan"}</button>
                   </div>
                 </form>
               </Modal>
@@ -2434,7 +2531,7 @@
                 <p className="text-xs font-bold">Modul Organisasi &amp; Tugasan</p>
                 <p className="text-[11px] text-slate-500">Cipta jadual organisasi (additive) dan seed 3 jabatan, 8 jawatan, 10 nod carta.</p>
               </div>
-              <button disabled={busy} onClick={run} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+              <button disabled={busy} onClick={run} className="ggn-btn ggn-btn-primary">
                 {busy ? "Menyediakan..." : "Sediakan / kemas kini modul"}
               </button>
             </div>
@@ -2574,7 +2671,7 @@
                           priority: form.priority,
                         })
                       }
-                      className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                      className="ggn-btn ggn-btn-primary"
                     >
                       {busy ? "Menyimpan..." : "Simpan perubahan"}
                     </button>
@@ -2627,7 +2724,7 @@
                 <button
                   disabled={busy}
                   onClick={() => onSave({ personId: person.personId, version: Number(person.version), email: person.email, ...form })}
-                  className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  className="ggn-btn ggn-btn-primary"
                 >
                   {busy ? "Menyimpan..." : "Simpan"}
                 </button>
@@ -2898,11 +2995,11 @@
               </div>
             </button>
             <div className="mt-2 flex gap-1">
-              <button onClick={function () { onOpen(node); }} title="Aktiviti jawatan" aria-label="Aktiviti jawatan" className="flex-1 rounded-md border border-slate-200 py-1 text-[9px] font-bold text-slate-600 hover:bg-slate-50">Tugasan</button>
+              <button onClick={function () { onOpen(node); }} title="Aktiviti jawatan" aria-label="Aktiviti jawatan" className="ggn-mini-btn">Tugasan</button>
               <button
                 onClick={function () { onAssign(node); }}
                 disabled={!node.appointment || !node.appointment.displayName}
-                className="flex-1 rounded-md bg-cobalt py-1 text-[9px] font-bold text-white disabled:opacity-40"
+                className="ggn-mini-btn ggn-mini-btn-primary"
               >
                 + Arahan
               </button>
@@ -3148,8 +3245,8 @@
           if (onProjectHandled) onProjectHandled();
         }, [openProjectId, org]);
 
-        if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Memuatkan struktur organisasi...</div>;
-        if (error) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button onClick={function () { load({ force: true }); }} className="ml-2 font-bold underline">Cuba lagi</button></div>;
+        if (loading) return <LoadingBlock label="Memuatkan struktur organisasi..." rows={3} />;
+        if (error) return <StateError title="Gagal memuatkan organisasi." message={error} onRetry={function () { load({ force: true }); }} />;
         if (!org) return <Empty text="Tiada data organisasi." />;
 
         const myAppointments = org.me.appointments || [];
@@ -3163,15 +3260,18 @@
         return (
           <div className="space-y-4">
             <section className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+              <div className="ggn-tabs flex-wrap" role="tablist" aria-label="Paparan Organisasi & Tugasan">
                 {tabs.map(function (item) {
                   return (
                     <button
                       key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === item.key}
                       onClick={function () { setTab(item.key); }}
-                      className={"rounded-md px-3 py-1.5 text-xs font-bold transition " + (tab === item.key ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}
+                      className={"ggn-tab" + (tab === item.key ? " is-active" : "")}
                     >
-                      {item.label}{item.count !== undefined && <span className="ml-1 opacity-60">{item.count}</span>}
+                      {item.label}{item.count !== undefined && <span className="opacity-60">{item.count}</span>}
                     </button>
                   );
                 })}
@@ -3180,8 +3280,8 @@
                 <option value="ALL">Semua Jabatan</option>
                 {org.departments.map(function (department) { return <option key={department.departmentId} value={department.departmentId}>{department.nameMY}</option>; })}
               </select>
-              <input value={query} onChange={function (event) { setQuery(event.target.value); }} placeholder="Cari tugasan / pegawai" className="field max-w-xs" />
-              <button onClick={function () { openTaskForm({ recipientAppointmentId: "" }); }} className="ml-auto rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">+ Tugasan</button>
+              <input value={query} onChange={function (event) { setQuery(event.target.value); }} placeholder="Cari tugasan / pegawai" className="field max-w-xs" aria-label="Cari tugasan atau pegawai" />
+              <button onClick={function () { openTaskForm({ recipientAppointmentId: "" }); }} className="ggn-btn ggn-btn-primary ml-auto">+ Tugasan</button>
             </section>
 
             {myAppointments.length > 1 && (
@@ -3251,7 +3351,7 @@
                           }}
                         />
                       ) : (
-                        <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">
+                        <p className="ggn-empty">
                           Unit disembunyikan — tekan "Buka" untuk melihat carta {department.nameMY}.
                         </p>
                       )}
@@ -3263,10 +3363,10 @@
 
             {tab === "saya" && (
               <div className="space-y-3">
-                <div className="flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200 w-fit">
+                <div className="ggn-tabs w-fit" role="tablist" aria-label="Tapis Tugasan Saya">
                   {[["received", "Diterima"], ["issued", "Dikeluarkan"], ["completed", "Selesai"], ["all", "Semua"]].map(function (pair) {
                     return (
-                      <button key={pair[0]} onClick={function () { setMineFilter(pair[0]); }} className={"rounded-md px-3 py-1.5 text-xs font-bold " + (mineFilter === pair[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
+                      <button key={pair[0]} type="button" role="tab" aria-selected={mineFilter === pair[0]} onClick={function () { setMineFilter(pair[0]); }} className={"ggn-tab" + (mineFilter === pair[0] ? " is-active" : "")}>
                         {pair[1]}
                       </button>
                     );
@@ -3429,11 +3529,12 @@
         return (
           <button
             onClick={function () { setDark(!dark); }}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700"
+            className="ggn-btn ggn-btn-utility"
             aria-label="Tukar tema terang atau gelap"
             title="Tukar tema"
           >
-            {dark ? "☀ Cerah" : "🌙 Gelap"}
+            <span className="hidden sm:inline">{dark ? "☀ Cerah" : "🌙 Gelap"}</span>
+            <span className="sm:hidden" aria-hidden="true">{dark ? "☀" : "🌙"}</span>
           </button>
         );
       }
@@ -3461,7 +3562,7 @@
         };
         return (
           <div className="relative">
-            <button onClick={function () { setOpen(!open); }} className="relative rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold text-slate-700" aria-label="Notifikasi" aria-expanded={open}>
+            <button onClick={function () { setOpen(!open); }} className="ggn-icon-btn relative" aria-label="Notifikasi" aria-expanded={open}>
               🔔
               {state.unread > 0 && (
                 <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose px-1 text-[9px] font-bold text-white">{state.unread > 9 ? "9+" : state.unread}</span>
@@ -3520,55 +3621,58 @@
         const visibleTasks = tab === "incoming" ? active : tab === "outgoing" ? outgoing : completed;
         return (
           <Drawer title={node.position ? node.position.titleMY : "Jawatan"} onClose={onClose}>
-            <div className="rounded-xl bg-slate-50 p-4">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{departmentName}</p>
-              <h2 className="mt-1 text-xl font-extrabold leading-snug">{appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong"}</h2>
-              <p className="text-sm text-slate-600">{node.position ? node.position.titleMY : ""}</p>
+            <div className="ggn-position-summary">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">{departmentName}</p>
+              <h2 className="mt-1.5 text-xl font-bold leading-snug tracking-tight">{appointment && appointment.displayName ? appointment.displayName : "Jawatan kosong"}</h2>
+              <p className="mt-0.5 text-sm text-slate-600">{node.position ? node.position.titleMY : ""}</p>
               {appointment && appointment.email && <p className="mt-1 text-[11px] text-slate-500">{appointment.email}</p>}
               {!loading && !error && (
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{active.length} aktif</span>
-                  <span className="rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">{active.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak</span>
-                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{completed.length} siap</span>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">{active.length} aktif</span>
+                  <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[10px] font-semibold text-rose-700">{active.filter(function (t) { return t.deadlineHealth === "OVERDUE"; }).length} tertunggak</span>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">{completed.length} siap</span>
                 </div>
               )}
               {appointment && appointment.displayName ? (
-                <button onClick={onAssign} className="mt-3 w-full rounded-lg bg-cobalt py-2 text-xs font-bold text-white">+ Arahan Baharu</button>
+                <button onClick={onAssign} className="ggn-btn ggn-btn-primary mt-4 w-full">+ Arahan Baharu</button>
               ) : (
-                <p className="mt-3 rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800">Jawatan kosong — lantik pegawai dalam Tetapan sebelum mengeluarkan arahan.</p>
+                <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-5 text-amber-800">Jawatan kosong — lantik pegawai dalam Tetapan sebelum mengeluarkan arahan.</p>
               )}
             </div>
 
             {loading ? (
-              <div role="status" aria-live="polite" className="mt-4 rounded-xl border border-slate-200 bg-white p-4" aria-busy="true">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
-                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-cobalt" aria-hidden="true" />
+              <div role="status" aria-live="polite" className="ggn-loading-card mt-4" aria-busy="true">
+                <div className="ggn-loading-row">
+                  <span className="ggn-spinner" aria-hidden="true" />
                   <span>Memuatkan aktiviti…</span>
                 </div>
-                <div className="mt-4 space-y-2" aria-hidden="true">
+                <div className="mt-4 flex gap-1.5" aria-hidden="true">
+                  {[0, 1, 2].map(function (item) { return <span key={item} className="ggn-skeleton h-8 flex-1" />; })}
+                </div>
+                <div className="mt-3 space-y-2" aria-hidden="true">
                   {[0, 1, 2].map(function (item) {
                     return (
-                      <div key={item} className="animate-pulse rounded-lg border border-slate-100 p-3">
-                        <div className="h-3 w-2/3 rounded bg-slate-200" />
-                        <div className="mt-2 h-2 w-1/2 rounded bg-slate-100" />
-                        <div className="mt-3 h-1.5 w-full rounded bg-slate-100" />
+                      <div key={item} className="ggn-skeleton-row">
+                        <div className="ggn-skeleton ggn-skeleton-title" />
+                        <div className="ggn-skeleton ggn-skeleton-meta mt-2.5" />
+                        <div className="ggn-skeleton ggn-skeleton-bar mt-3" />
                       </div>
                     );
                   })}
                 </div>
               </div>
             ) : error ? (
-              <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
-                <p className="font-bold">Gagal memuatkan aktiviti.</p>
-                <p className="mt-1 leading-5">{error}</p>
-                <button type="button" onClick={onRetry} className="mt-3 rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white">Cuba lagi</button>
+              <div role="alert" className="ggn-state-card ggn-state-error mt-4">
+                <p className="text-sm font-bold">Gagal memuatkan aktiviti.</p>
+                <p className="mt-1 text-xs leading-5 opacity-90">{error}</p>
+                <button type="button" onClick={onRetry} className="ggn-btn ggn-btn-primary mt-3">Cuba lagi</button>
               </div>
             ) : (
               <>
-                <div className="mt-4 flex gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+                <div className="ggn-tabs mt-4" role="tablist" aria-label="Aktiviti jawatan">
                   {tabs.map(function (item) {
                     return (
-                      <button key={item[0]} onClick={function () { setTab(item[0]); }} className={"flex-1 rounded-md px-2 py-1.5 text-[11px] font-bold " + (tab === item[0] ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100")}>
+                      <button key={item[0]} type="button" role="tab" aria-selected={tab === item[0]} onClick={function () { setTab(item[0]); }} className={"ggn-tab flex-1" + (tab === item[0] ? " is-active" : "")}>
                         {item[1]} <span className="opacity-60">{item[2]}</span>
                       </button>
                     );
@@ -3579,7 +3683,7 @@
                   {visibleTasks.map(function (task) {
                     return (
                       <li key={task.taskId}>
-                        <button onClick={function () { onOpenTask(task.taskId); }} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
+                        <button onClick={function () { onOpenTask(task.taskId); }} className="ggn-task-row">
                           <span className="flex items-center justify-between gap-2">
                             <span className="truncate text-xs font-bold">{task.title}</span>
                             <OrgChip status={task.status} />
@@ -3599,7 +3703,7 @@
                     );
                   })}
                   {!visibleTasks.length && (
-                    <li className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">Tiada rekod.</li>
+                    <li className="ggn-empty">Tiada rekod.</li>
                   )}
                 </ul>
               </>
@@ -3732,7 +3836,7 @@
                         } catch (err) { setError(friendlyError(err.message)); }
                         finally { setCreatingProject(false); }
                       }}
-                      className="rounded-lg bg-ink px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+                      className="ggn-btn ggn-btn-secondary"
                     >
                       {creatingProject ? "Mencipta..." : "Cipta & pilih projek"}
                     </button>
@@ -3743,8 +3847,8 @@
               {error && <p className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
               <p className="text-[11px] text-slate-500">Arahan akan kelihatan serta-merta kepada penerima selepas berjaya disimpan.</p>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-                <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : "Hantar arahan"}</button>
+                <button type="button" onClick={onClose} className="ggn-btn ggn-btn-ghost">Batal</button>
+                <button disabled={busy} className="ggn-btn ggn-btn-primary">{busy ? "Menyimpan..." : "Hantar arahan"}</button>
               </div>
             </form>
           </Modal>
@@ -3909,7 +4013,7 @@
                 </Field>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={function () { setEditing(null); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-                  <button disabled={savingEdit} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingEdit ? "Menyimpan..." : "Simpan suntingan"}</button>
+                  <button disabled={savingEdit} className="ggn-btn ggn-btn-primary">{savingEdit ? "Menyimpan..." : "Simpan suntingan"}</button>
                 </div>
                 <p className="text-[10px] text-slate-500">Penerima akan dimaklumkan dan perubahan direkod dalam sejarah aktiviti.</p>
               </form>
@@ -4040,7 +4144,7 @@
                     </Field>
                     <div className="flex justify-end gap-2">
                       <button type="button" onClick={function () { setDelegateOpen(false); }} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600">Batal</button>
-                      <button disabled={delegateBusy || !delegateTo.length} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{delegateBusy ? "Mendelegasikan..." : "Delegasikan" + (delegateTo.length ? " (" + delegateTo.length + ")" : "")}</button>
+                      <button disabled={delegateBusy || !delegateTo.length} className="ggn-btn ggn-btn-primary">{delegateBusy ? "Mendelegasikan..." : "Delegasikan" + (delegateTo.length ? " (" + delegateTo.length + ")" : "")}</button>
                     </div>
                   </>
                 ) : (
@@ -4093,7 +4197,7 @@
                 <Field label="Masa (pilihan)"><input type="time" value={dueTimeValue} onChange={function (e) { setDueTimeValue(e.target.value); }} className="field" /></Field>
                 <div className="flex gap-2">
                   <button type="button" onClick={function () { setDueOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-                  <button disabled={dueBusy || !dueDateValue} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{dueBusy ? "Menyimpan..." : "Simpan tarikh akhir"}</button>
+                  <button disabled={dueBusy || !dueDateValue} className="ggn-btn ggn-btn-primary">{dueBusy ? "Menyimpan..." : "Simpan tarikh akhir"}</button>
                 </div>
                 <p className="w-full text-[10px] text-slate-500">Penerima akan dimaklumkan dan perubahan direkod dalam sejarah aktiviti.</p>
               </form>
@@ -4181,13 +4285,13 @@
                         setNewItem(""); await onRefresh();
                       } catch (err) { setError(friendlyError(err.message)); }
                       finally { setChecklistBusy(false); }
-                    }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tambah</button>
+                    }} className="ggn-btn ggn-btn-primary">Tambah</button>
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Simpan kemajuan</button>
+                  <button disabled={busy} onClick={function () { act(async function () { await callServer("updateOperationalTaskProgress", task.taskId, progress, "", task.version); }); }} className="ggn-btn ggn-btn-primary">Simpan kemajuan</button>
                   {(task.isRecipient || role === "PPS_ADMIN") && (!task.assignment || !task.assignment.acknowledgedAt) ? (
-                    <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Akui arahan</button>
+                    <button disabled={busy} onClick={function () { act(async function () { await callServer("acknowledgeOperationalTask", task.taskId, task.version); }); }} className="ggn-btn ggn-btn-secondary">Akui arahan</button>
                   ) : null}
                   {(task.isRecipient || task.isDelegate || role === "PPS_ADMIN") ? (
                     <button disabled={busy} onClick={function () { act(async function () { await callServer("completeOperationalTask", task.taskId, note, task.version); }); }} className="rounded-lg bg-mint px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Tandakan selesai</button>
@@ -4211,8 +4315,8 @@
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold">Lampiran ({attachments.length + links.length})</h3>
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={function () { setLinkOpen(!linkOpen); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700">+ Pautan</button>
-                  <label className={"cursor-pointer rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white " + (uploading ? "opacity-50" : "")}>
+                  <button type="button" onClick={function () { setLinkOpen(!linkOpen); }} className="ggn-btn ggn-btn-utility">+ Pautan</button>
+                  <label className={"ggn-btn ggn-btn-primary " + (uploading ? "opacity-50" : "")}>
                     {uploading ? "Memuat naik..." : "+ Fail"}
                     <input type="file" className="hidden" onChange={uploadFile} disabled={uploading} />
                   </label>
@@ -4236,7 +4340,7 @@
                   <input value={linkUrl} onChange={function (e) { setLinkUrl(e.target.value); }} placeholder="https://drive.google.com/... atau https://1drv.ms/..." className="field" required />
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={function () { setLinkOpen(false); }} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600">Batal</button>
-                    <button disabled={linkBusy} className="rounded-lg bg-cobalt px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">{linkBusy ? "Menyimpan..." : "Simpan pautan"}</button>
+                    <button disabled={linkBusy} className="ggn-btn ggn-btn-primary">{linkBusy ? "Menyimpan..." : "Simpan pautan"}</button>
                   </div>
                 </form>
               )}
@@ -4290,7 +4394,7 @@
               </ul>
               <div className="mt-2 flex gap-2">
                 <input value={comment} onChange={function (e) { setComment(e.target.value); }} placeholder="Tulis komen atau soalan" className="field" />
-                <button disabled={busy || !comment.trim()} onClick={function () { act(async function () { await callServer("addOperationalTaskComment", task.taskId, comment); setComment(""); }); }} className="rounded-lg bg-ink px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Hantar</button>
+                <button disabled={busy || !comment.trim()} onClick={function () { act(async function () { await callServer("addOperationalTaskComment", task.taskId, comment); setComment(""); }); }} className="ggn-btn ggn-btn-primary">Hantar</button>
               </div>
             </section>
 
@@ -4324,10 +4428,10 @@
        * ------------------------------------------------------------------ */
       function Card({ title, action, children, className }) {
         return (
-          <section className={"rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 " + (className || "")}>
+          <section className={"ggn-card " + (className || "")}>
             {(title || action) && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                {title && <h2 className="text-sm font-extrabold">{title}</h2>}
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                {title && <h2 className="ggn-card-title">{title}</h2>}
                 {action}
               </div>
             )}
@@ -4339,11 +4443,11 @@
       function StatCard({ label, value, hint, tone, bar }) {
         const colour = tone === "mint" ? "text-mint" : tone === "rose" ? "text-rose" : tone === "amber" ? "text-amber" : "text-ink";
         return (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
-            <div className="mt-1 flex items-end justify-between gap-2">
-              <p className={"text-3xl font-extrabold leading-none " + colour}>{value}</p>
-              {hint && <span className="hidden rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 sm:inline">{hint}</span>}
+          <div className="ggn-stat-card">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</p>
+            <div className="mt-1.5 flex items-end justify-between gap-2">
+              <p className={"text-3xl font-extrabold leading-none tracking-tight " + colour}>{value}</p>
+              {hint && <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600 sm:inline">{hint}</span>}
             </div>
             {bar !== undefined && <div className="mt-3"><Progress value={bar} tone={tone} /></div>}
           </div>
@@ -4384,8 +4488,8 @@
       function FormActions({ onClose, busy, label }) {
         return (
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-xs font-bold text-slate-600">Batal</button>
-            <button disabled={busy} className="rounded-lg bg-cobalt px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "Menyimpan..." : label}</button>
+            <button type="button" onClick={onClose} className="ggn-btn ggn-btn-ghost">Batal</button>
+            <button disabled={busy} className="ggn-btn ggn-btn-primary">{busy ? "Menyimpan..." : label}</button>
           </div>
         );
       }
@@ -4403,12 +4507,12 @@
           };
         }, [onClose]);
         return (
-          <div className="fixed inset-0 z-40 flex bg-ink/30" role="dialog" aria-modal="true" aria-label={title}>
+          <div className="ggn-drawer-backdrop fixed inset-0 z-40 flex" role="dialog" aria-modal="true" aria-label={title}>
             <div className="flex-1" onClick={onClose} aria-hidden="true" />
-            <aside ref={panelRef} tabIndex={-1} className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl scroll-thin sm:p-6">
-              <div className="mb-3 flex items-center justify-between">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{title}</p>
-                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
+            <aside ref={panelRef} tabIndex={-1} className="ggn-drawer-panel h-full w-full max-w-xl overflow-y-auto p-5 scroll-thin sm:p-6">
+              <div className="ggn-drawer-head">
+                <p className="ggn-drawer-eyebrow">{title}</p>
+                <button onClick={onClose} className="ggn-btn ggn-btn-ghost" aria-label="Tutup">Tutup</button>
               </div>
               {children}
             </aside>
@@ -4429,31 +4533,68 @@
           };
         }, [onClose]);
         return (
-          <div className="fixed inset-0 z-40 grid place-items-center bg-ink/30 p-4" role="dialog" aria-modal="true" aria-label={title}>
-            <div ref={panelRef} tabIndex={-1} className="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl scroll-thin sm:p-6">
-              <div className="flex items-start justify-between gap-3">
+          <div className="ggn-drawer-backdrop fixed inset-0 z-40 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={title}>
+            <div ref={panelRef} tabIndex={-1} className="ggn-modal-panel max-h-full w-full max-w-2xl overflow-y-auto p-5 scroll-thin sm:p-6">
+              <div className="ggn-drawer-head">
                 <div>
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">{eyebrow}</p>
-                  <h2 className="mt-1 text-lg font-extrabold">{title}</h2>
+                  <p className="ggn-sidebar-eyebrow">{eyebrow}</p>
+                  <h2 className="mt-1 text-lg font-bold tracking-tight">{title}</h2>
                 </div>
-                <button onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100" aria-label="Tutup">Tutup</button>
+                <button onClick={onClose} className="ggn-btn ggn-btn-ghost" aria-label="Tutup">Tutup</button>
               </div>
-              <div className="mt-4">{children}</div>
+              <div>{children}</div>
             </div>
           </div>
         );
       }
 
       function Empty({ text }) {
-        return <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-6 text-center text-xs text-slate-500">{text}</div>;
+        return <div className="ggn-empty">{text}</div>;
+      }
+
+      function LoadingBlock({ label, rows }) {
+        const count = rows === undefined ? 3 : rows;
+        return (
+          <div role="status" aria-live="polite" aria-busy="true" className="ggn-loading-card">
+            <div className="ggn-loading-row">
+              <span className="ggn-spinner" aria-hidden="true" />
+              <span>{label}</span>
+            </div>
+            {count > 0 && (
+              <div className="mt-4 space-y-2" aria-hidden="true">
+                {Array.from({ length: count }).map(function (_, index) {
+                  return (
+                    <div key={index} className="ggn-skeleton-row">
+                      <div className="ggn-skeleton ggn-skeleton-title" />
+                      <div className="ggn-skeleton ggn-skeleton-meta mt-2.5" />
+                      <div className="ggn-skeleton ggn-skeleton-bar mt-3" />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      function StateError({ title, message, onRetry, retryLabel }) {
+        return (
+          <div role="alert" className="ggn-state-card ggn-state-error">
+            <p className="text-sm font-bold">{title || "Gagal memuatkan."}</p>
+            {message && <p className="mt-1 text-xs leading-5 opacity-90">{message}</p>}
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="ggn-btn ggn-btn-primary mt-3">{retryLabel || "Cuba lagi"}</button>
+            )}
+          </div>
+        );
       }
 
       function Loading() {
         return (
-          <div className="grid min-h-screen place-items-center bg-canvas font-sans">
+          <div role="status" aria-live="polite" className="grid min-h-screen place-items-center bg-canvas font-sans">
             <div className="text-center">
-              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-cobalt" />
-              <p className="mt-4 text-sm font-bold text-ink">Memuatkan ruang kerja...</p>
+              <div className="ggn-spinner ggn-spinner-lg mx-auto" aria-hidden="true" />
+              <p className="ggn-loading-row mt-4 justify-center">Memuatkan ruang kerja...</p>
             </div>
           </div>
         );
@@ -4462,12 +4603,12 @@
       function ErrorScreen({ error, onRetry }) {
         return (
           <div className="grid min-h-screen place-items-center bg-canvas p-6 font-sans">
-            <div className="max-w-lg rounded-2xl border border-rose-200 bg-white p-7 shadow-sm">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose">Akses atau konfigurasi</p>
-              <h1 className="mt-2 text-xl font-extrabold">Ruang kerja tidak dapat dibuka</h1>
+            <div className="ggn-state-card max-w-lg p-7">
+              <p className="ggn-sidebar-eyebrow text-rose">Akses atau konfigurasi</p>
+              <h1 className="mt-2 text-xl font-bold tracking-tight">Ruang kerja tidak dapat dibuka</h1>
               <p className="mt-3 text-sm leading-6 text-slate-600">{error || "Sila cuba lagi."}</p>
               <p className="mt-2 text-xs leading-5 text-slate-500">Pastikan anda log masuk dengan akaun @unisza.edu.my yang berdaftar dalam jadual People. Jika masalah berterusan, hubungi PPS Admin.</p>
-              <button onClick={onRetry} className="mt-5 rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white">Cuba semula</button>
+              <button onClick={onRetry} className="ggn-btn ggn-btn-primary mt-5">Cuba semula</button>
             </div>
           </div>
         );
@@ -4476,9 +4617,9 @@
       function SetupScreen({ onInitialize, busy, error }) {
         return (
           <div className="grid min-h-screen place-items-center bg-canvas p-6 font-sans">
-            <div className="max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-cobalt">Persediaan pertama</p>
-              <h1 className="mt-2 text-2xl font-extrabold">Sediakan ruang kerja eksekusi PPS</h1>
+            <div className="ggn-state-card max-w-xl p-8">
+              <p className="ggn-sidebar-eyebrow">Persediaan pertama</p>
+              <h1 className="mt-2 text-2xl font-bold tracking-tight">Sediakan ruang kerja eksekusi PPS</h1>
               <p className="mt-3 text-sm leading-7 text-slate-600">Langkah ini mencipta jadual terkawal: People, Objectives, Initiatives, Milestones, Tasks dan AuditLog. Rekod lama <strong>Status Projek PPS</strong> tidak diubah.</p>
               <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-slate-600">
                 <li>Pastikan Script Property <code className="rounded bg-slate-100 px-1 font-mono text-xs">ADMIN_EMAILS</code> mengandungi e-mel PPS admin.</li>
@@ -4486,7 +4627,7 @@
                 <li>Tambah Ketua Jabatan dan staf melalui tab Tetapan.</li>
               </ol>
               {error && <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-              <button disabled={busy} onClick={onInitialize} className="mt-6 rounded-lg bg-cobalt px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              <button disabled={busy} onClick={onInitialize} className="ggn-btn ggn-btn-primary mt-6">
                 {busy ? "Menyediakan..." : "Sediakan ruang kerja"}
               </button>
             </div>
@@ -4504,7 +4645,7 @@
               <li><strong>Lifecycle tugasan</strong> — status hanya berubah melalui peralihan sah (Draft → Planned → In Progress → Submitted → Accepted → Closed).</li>
             </ol>
             <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Paparan Timeline, Pencapaian dan Kalendar akan datang dalam Fasa 2.</p>
-            <div className="mt-5 flex justify-end"><button onClick={onClose} className="rounded-lg bg-ink px-4 py-2 text-sm font-bold text-white">Faham</button></div>
+            <div className="mt-5 flex justify-end"><button onClick={onClose} className="ggn-btn ggn-btn-primary">Faham</button></div>
           </Modal>
         );
       }
