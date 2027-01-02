@@ -567,7 +567,639 @@
         }));
       }
 
-<?!= include('SupervisionView') ?>
+/* supervision-view:start */
+      /* ------------------------------------------------------------------ *
+       * Beban Penyeliaan — read-only supervision workload dashboard
+       * ------------------------------------------------------------------ */
+      /* supervision-heat-helpers:start */
+      function supervisionHeatStyle(value, max) {
+        if (value === null || value === undefined) {
+          return { missing: true, zero: false, background: "#f8fafc", color: "#94a3b8", border: "1px dashed #cbd5e1" };
+        }
+        const numeric = Number(value) || 0;
+        if (numeric <= 0 || !(max > 0)) {
+          return { missing: false, zero: true, background: "#ffffff", color: "#475569", border: "1px solid #cbd5e1" };
+        }
+        const ratio = Math.max(0, Math.min(1, numeric / max));
+        const low = [219, 234, 254];
+        const high = [29, 78, 216];
+        const rgb = low.map(function (start, index) { return Math.round(start + (high[index] - start) * ratio); });
+        const luminance = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+        return {
+          missing: false,
+          zero: false,
+          background: "rgb(" + rgb.join(", ") + ")",
+          color: luminance < 0.32 ? "#ffffff" : "#0f172a",
+          border: "1px solid rgba(29, 78, 216, .18)",
+        };
+      }
+
+      function supervisionFormatNumber(value) {
+        if (value === null || value === undefined || isNaN(Number(value))) return "—";
+        return Number(value).toLocaleString("ms-MY");
+      }
+
+      function supervisionAverageText(value) {
+        if (value === null || value === undefined || isNaN(Number(value))) return "—";
+        return Number(value).toLocaleString("ms-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      /* supervision-heat-helpers:end */
+
+      function supervisionMetricLabel(metric) {
+        if (metric === "main") return "Penyelia Utama";
+        if (metric === "co") return "Penyelia Bersama";
+        return "Semua";
+      }
+
+      function supervisionAccessMessage(error) {
+        const text = String(error || "");
+        if (/bukan pengguna aktif|Identiti Google|bukan akaun/i.test(text)) {
+          return "Akses ditolak. Pastikan anda log masuk dengan akaun @unisza.edu.my yang aktif dalam ruang kerja PPS.";
+        }
+        if (/permission|akses|Spreadsheet|SpreadsheetApp/i.test(text)) {
+          return "Akses kepada spreadsheet sumber penyeliaan tidak tersedia. Semak kebenaran akaun pelaksana dan SUPERVISION_SPREADSHEET_ID.";
+        }
+        return text || "Data penyeliaan tidak dapat dimuatkan. Sila cuba lagi.";
+      }
+
+      function SupervisionHeatLegend({ max }) {
+        return (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-600">Skala relatif kepada pilihan semasa</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Rendah</span>
+              <span className="inline-block h-3 w-28 rounded" style={{ background: "linear-gradient(90deg, rgb(219, 234, 254), rgb(29, 78, 216))" }} aria-hidden="true" />
+              <span>Tinggi{max > 0 ? " (maks " + supervisionFormatNumber(max) + ")" : ""}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-3.5 w-3.5 rounded" style={supervisionHeatStyle(0, max)} aria-hidden="true" />
+              <span>0 direkodkan</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-3.5 w-3.5 rounded" style={supervisionHeatStyle(null, max)} aria-hidden="true" />
+              <span>— data tiada (roster tidak tersedia)</span>
+            </span>
+            <span>Warna sama = nilai sama</span>
+          </div>
+        );
+      }
+
+      function SupervisionFilterPanel({ result, filters, loading, onChange, onReset, onRefresh }) {
+        const options = (result && result.options) || {};
+        const metrics = options.metrics || [
+          { value: "all", label: "Semua" },
+          { value: "main", label: "Penyelia Utama" },
+          { value: "co", label: "Penyelia Bersama" },
+        ];
+        const statuses = options.statuses || [];
+        const faculties = options.faculties || [];
+        const necs = options.necs || [];
+        const dirty = filters.metric !== "all" || !!filters.status || !!filters.faculty || !!filters.nec;
+        return (
+          <section className="ggn-card" aria-label="Penapis Beban Penyeliaan">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="ggn-card-title">Penapis</h2>
+                <p className="mt-1 text-[11px] text-slate-500">Unit: tugasan penyeliaan. Status Staf menapis status staf sumber dan berasingan daripada peranan penyeliaan.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {dirty && (
+                  <button type="button" onClick={onReset} className="ggn-btn ggn-btn-ghost">Tetapkan semula penapis</button>
+                )}
+                <button type="button" onClick={onRefresh} disabled={loading} className="ggn-btn ggn-btn-utility">
+                  {loading ? "Menyegarkan..." : "Muat semula"}
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Metrik</p>
+                <div className="ggn-tabs mt-1.5 flex-wrap" role="tablist" aria-label="Metrik tugasan penyeliaan">
+                  {metrics.map(function (metric) {
+                    const active = filters.metric === metric.value;
+                    return (
+                      <button
+                        key={metric.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={"ggn-tab " + (active ? "is-active" : "")}
+                        onClick={function () { onChange("metric", metric.value); }}
+                      >
+                        {metric.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <Field label="Status Staf">
+                <select value={filters.status} onChange={function (event) { onChange("status", event.target.value); }} className="field">
+                  <option value="">Semua status staf</option>
+                  {statuses.map(function (status) { return <option key={status} value={status}>{status}</option>; })}
+                </select>
+              </Field>
+
+              <Field label="Fakulti">
+                <select value={filters.faculty} onChange={function (event) { onChange("faculty", event.target.value); }} className="field">
+                  <option value="">Semua fakulti</option>
+                  {faculties.map(function (faculty) { return <option key={faculty} value={faculty}>{faculty}</option>; })}
+                </select>
+              </Field>
+
+              <Field label="Bidang NEC">
+                <select value={filters.nec} onChange={function (event) { onChange("nec", event.target.value); }} className="field">
+                  <option value="">Semua bidang NEC</option>
+                  {necs.map(function (nec) { return <option key={nec} value={nec}>{nec}</option>; })}
+                </select>
+              </Field>
+            </div>
+          </section>
+        );
+      }
+
+      function SupervisionSummary({ result }) {
+        const summary = result.summary || {};
+        const roleTotals = summary.roleTotals || { all: 0, main: 0, co: 0 };
+        return (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard
+                label="Jumlah tugasan penyeliaan"
+                value={supervisionFormatNumber(summary.assignments)}
+                hint={"Metrik: " + supervisionMetricLabel(result.filters && result.filters.metric)}
+              />
+              <StatCard label="Penyelia unik" value={supervisionFormatNumber(summary.uniqueSupervisors)} hint="Dikira sekali ikut identiti staf" />
+              <StatCard label="Fakulti" value={supervisionFormatNumber(summary.faculties)} hint="Dalam skop semasa" />
+              <StatCard label="Bidang NEC" value={supervisionFormatNumber(summary.necs)} hint="Label penuh" />
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <span className="font-semibold text-slate-700">Jumlah mengikut peranan (pilihan semasa):</span>{" "}
+              Semua {supervisionFormatNumber(roleTotals.all)} · Penyelia Utama {supervisionFormatNumber(roleTotals.main)} · Penyelia Bersama {supervisionFormatNumber(roleTotals.co)} tugasan penyeliaan
+            </div>
+          </div>
+        );
+      }
+
+      function SupervisionQualityNotice({ result }) {
+        const quality = result.quality || {};
+        const roster = result.roster || {};
+        const reconciliation = result.reconciliation || {};
+        const flags = [];
+        if (quality.excludedInvalidCountRows) {
+          flags.push(quality.excludedInvalidCountRows + " baris dengan kiraan tidak sah dikecualikan daripada semua jumlah.");
+        }
+        if (quality.excludedMissingKeyRows) {
+          flags.push(quality.excludedMissingKeyRows + " baris tanpa identiti staf atau fakulti dikecualikan daripada semua jumlah.");
+        }
+        if (quality.excludedDuplicateKeyRows) {
+          flags.push(quality.excludedDuplicateKeyRows + " baris pendua bagi kunci penyelia–fakulti–NEC dikecualikan (baris sah pertama dikekalkan).");
+        }
+        if (quality.totalRoleMismatchRows) {
+          flags.push(quality.totalRoleMismatchRows + " baris mempunyai jumlah tidak sama dengan jumlah peranan; ditandakan dan dikira menggunakan lajur jumlah untuk \"Semua\" serta lajur peranan masing-masing untuk \"Penyelia Utama\" dan \"Penyelia Bersama\".");
+        }
+        if (roster.available && roster.conflictSupervisors) {
+          flags.push(roster.conflictSupervisors + " penyelia mempunyai fakulti roster berbeza daripada fakulti sumber; metrik roster menggunakan fakulti roster.");
+        }
+        if (roster.duplicateRows) flags.push(roster.duplicateRows + " baris roster pendua diabaikan.");
+        if (roster.invalidRows) flags.push(roster.invalidRows + " baris roster tidak lengkap diabaikan.");
+        if (roster.available && roster.internalFacultyConflicts) flags.push(roster.internalFacultyConflicts + " identiti roster bercanggah fakulti; rekod pertama digunakan.");
+        if (reconciliation.available && !reconciliation.matched) {
+          flags.push("Penyelarasan tab \"Bil Penyeliaan Aktif\" tidak sepadan (beza jumlah " + supervisionFormatNumber(reconciliation.delta && reconciliation.delta.total) + ").");
+        }
+
+        return (
+          <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600" aria-label="Kualiti data dan penyelarasan">
+            <p className="font-bold text-slate-800">Kualiti data &amp; penyelarasan</p>
+            {flags.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-900">
+                {flags.map(function (flag, index) { return <li key={index}>{flag}</li>; })}
+              </ul>
+            )}
+            {flags.length === 0 && <p className="mt-2 text-emerald-700">Tiada isu data dikesan dalam sumber.</p>}
+            {!roster.available && (
+              <p className="mt-2 font-semibold text-amber-900">Liputan roster tidak tersedia — purata tugasan per staf akademik aktif dan bilangan staf tiada tugasan tidak dipaparkan.</p>
+            )}
+            {roster.available && (
+              <p className="mt-2">
+                Liputan roster tersedia: {supervisionFormatNumber(roster.activeStaff)} staf akademik aktif, {supervisionFormatNumber(roster.matchedSupervisors)} penyelia sepadan, {supervisionFormatNumber(roster.facultyCount)} fakulti roster.
+                {roster.facultiesOnlyInRoster ? " " + supervisionFormatNumber(roster.facultiesOnlyInRoster) + " fakulti roster (" + supervisionFormatNumber(roster.staffInFacultiesOnlyInRoster) + " staf) tiada baris sumber dan tidak dipaparkan sebagai baris heatmap." : ""}
+              </p>
+            )}
+            {reconciliation.available && reconciliation.matched && (
+              <p className="mt-1 text-emerald-700">Penyelarasan tab "Bil Penyeliaan Aktif": sepadan ({supervisionFormatNumber(reconciliation.primary && reconciliation.primary.total)} tugasan penyeliaan).</p>
+            )}
+            {!reconciliation.available && (
+              <p className="mt-1 text-slate-500">Tab rujukan "Bil Penyeliaan Aktif" tiada — penyelarasan jumlah tidak dijalankan.</p>
+            )}
+            <p className="mt-1 text-[11px] text-slate-500">Skop metrik roster: semua baris sah (semua status staf, peranan dan NEC) dalam skop fakulti semasa; ia bebas daripada penapis Status Staf, metrik peranan dan NEC. Tab "Penyelia Bersama Unisza" dan "Penyelia Bersama Luar Unisza" serta tab rujukan penyelarasan dikecualikan daripada agregasi.</p>
+          </section>
+        );
+      }
+
+      function SupervisionSortButton({ column, label, sort, onSort, align }) {
+        const active = sort.key === column;
+        const indicator = active ? (sort.dir === "asc" ? "↑" : "↓") : "↕";
+        return (
+          <button
+            type="button"
+            onClick={function () { onSort(column); }}
+            className={"inline-flex items-center gap-1 font-bold uppercase tracking-wide text-slate-500 hover:text-slate-800 " + (align === "right" ? "justify-end" : "")}
+            aria-label={"Susun mengikut " + label + (active ? (sort.dir === "asc" ? " menaik" : " menurun") : "")}
+          >
+            <span>{label}</span>
+            <span aria-hidden="true" className={active ? "text-cobalt" : "text-slate-300"}>{indicator}</span>
+          </button>
+        );
+      }
+
+      function SupervisionFacultyHeatmap({ result, sort, onSort }) {
+        const rows = React.useMemo(function () {
+          const list = (result.facultyHeatmap || []).slice();
+          const direction = sort.dir === "asc" ? 1 : -1;
+          function valueOf(row) {
+            if (sort.key === "faculty") return row.faculty;
+            if (sort.key === "activeStaff") return row.activeStaff;
+            if (sort.key === "averageAssignments") return row.averageAssignments;
+            if (sort.key === "zeroAssignmentStaff") return row.zeroAssignmentStaff;
+            return row.count;
+          }
+          list.sort(function (a, b) {
+            const av = valueOf(a);
+            const bv = valueOf(b);
+            if (av === null && bv === null) return a.faculty < b.faculty ? -1 : a.faculty > b.faculty ? 1 : 0;
+            if (av === null) return 1;
+            if (bv === null) return -1;
+            if (typeof av === "string") return direction * (av < bv ? -1 : av > bv ? 1 : 0);
+            return direction * (av - bv) || (a.faculty < b.faculty ? -1 : a.faculty > b.faculty ? 1 : 0);
+          });
+          return list;
+        }, [result.facultyHeatmap, sort.key, sort.dir]);
+
+        const rosterAvailable = result.roster && result.roster.available;
+        const totals = rows.reduce(function (acc, row) {
+          if (row.rosterCoverage === "available") {
+            acc.activeStaff += row.activeStaff || 0;
+            acc.rosterAssignments += row.rosterAssignments || 0;
+            acc.zero += row.zeroAssignmentStaff || 0;
+          }
+          return acc;
+        }, { activeStaff: 0, rosterAssignments: 0, zero: 0 });
+
+        const headers = [
+          { key: "faculty", label: "Fakulti", align: "left" },
+          { key: "count", label: "Tugasan penyeliaan", align: "right" },
+          { key: "activeStaff", label: "Staf Aktif (Roster)", align: "right" },
+          { key: "averageAssignments", label: "Purata / Staf Aktif", align: "right" },
+          { key: "zeroAssignmentStaff", label: "Staf Tiada Tugasan", align: "right" },
+        ];
+
+        return (
+          <Card
+            title="Beban Penyeliaan Mengikut Fakulti"
+            action={<span className="text-[11px] font-semibold text-slate-500">Unit: tugasan penyeliaan</span>}
+          >
+            <div className="mb-3">
+              <SupervisionHeatLegend max={result.facultyMax} />
+            </div>
+            <div className="overflow-x-auto scroll-thin scroll-hint rounded-lg border border-slate-200">
+              <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    {headers.map(function (header) {
+                      const active = sort.key === header.key;
+                      return (
+                        <th
+                          key={header.key}
+                          scope="col"
+                          aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                          className={"px-3 py-2.5 text-[10px] " + (header.align === "right" ? "text-right" : "text-left")}
+                        >
+                          <SupervisionSortButton column={header.key} label={header.label} sort={sort} onSort={onSort} align={header.align} />
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(function (row) {
+                    const style = supervisionHeatStyle(row.count, result.facultyMax);
+                    const available = row.rosterCoverage === "available";
+                    return (
+                      <tr key={row.faculty} className="border-b border-slate-100 last:border-b-0">
+                        <th scope="row" className="px-3 py-2.5 text-left text-xs font-semibold text-slate-700">{row.faculty}</th>
+                        <td
+                          className="px-3 py-2.5 text-right tabular-nums"
+                          style={{ backgroundColor: style.background, color: style.color, border: style.border }}
+                          aria-label={row.faculty + ": " + supervisionFormatNumber(row.count) + " tugasan penyeliaan"}
+                        >
+                          <span className="font-extrabold">{supervisionFormatNumber(row.count)}</span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                          {available ? supervisionFormatNumber(row.activeStaff) : <span className="italic text-slate-400">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                          {available ? supervisionAverageText(row.averageAssignments) : <span className="italic text-slate-400">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                          {available ? supervisionFormatNumber(row.zeroAssignmentStaff) : <span className="italic text-slate-400">—</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-xs text-slate-500">Tiada baris fakulti untuk pilihan semasa.</td>
+                    </tr>
+                  )}
+                </tbody>
+                {rows.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-700">
+                      <th scope="row" className="px-3 py-2.5 text-left text-xs">Jumlah</th>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{supervisionFormatNumber(result.summary && result.summary.assignments)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{rosterAvailable ? supervisionFormatNumber(totals.activeStaff) : <span className="italic text-slate-400">—</span>}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{rosterAvailable && totals.activeStaff > 0 ? supervisionAverageText(totals.rosterAssignments / totals.activeStaff) : <span className="italic text-slate-400">—</span>}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{rosterAvailable ? supervisionFormatNumber(totals.zero) : <span className="italic text-slate-400">—</span>}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            {!rosterAvailable && (
+              <p className="mt-2 text-[11px] font-semibold text-amber-900">Liputan roster tidak tersedia — metrik purata dan staf tiada tugasan dipaparkan sebagai —, bukan 0.</p>
+            )}
+            {rosterAvailable && (
+              <p className="mt-2 text-[11px] text-slate-500">Metrik roster menggunakan fakulti roster untuk staf yang sepadan dan semua baris sah tanpa penapis Status Staf, peranan atau NEC; hanya penapis Fakulti mengecilkan kedua-dua pengangka dan penyebut.</p>
+            )}
+          </Card>
+        );
+      }
+
+      function SupervisionNecHeatmap({ result }) {
+        const matrix = result.necHeatmap || { faculties: [], necs: [], rows: [], rowTotals: [], colTotals: [], grandTotal: 0, max: 0 };
+        const [activeCell, setActiveCell] = React.useState(null);
+        React.useEffect(function () { setActiveCell(null); }, [matrix]);
+
+        function showCell(faculty, nec, count) {
+          setActiveCell({ faculty: faculty, nec: nec, count: count });
+        }
+
+        return (
+          <Card
+            title="Beban Penyeliaan Mengikut Bidang NEC"
+            action={<span className="text-[11px] font-semibold text-slate-500">Fakulti × Bidang NEC · unit: tugasan penyeliaan</span>}
+          >
+            <div className="mb-3">
+              <SupervisionHeatLegend max={matrix.max} />
+            </div>
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 min-h-[2.75rem] rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+            >
+              {activeCell ? (
+                <span>
+                  <strong>{activeCell.faculty}</strong> · <span>{activeCell.nec}</span> · <strong>{supervisionFormatNumber(activeCell.count)}</strong> tugasan penyeliaan
+                </span>
+              ) : (
+                <span className="text-slate-500">Tuding tetikus atau fokus papan kekunci pada sel untuk melihat fakulti, label NEC penuh dan bilangan tugasan penyeliaan.</span>
+              )}
+            </div>
+            <div className="overflow-auto scroll-thin scroll-hint max-h-[70vh] rounded-lg border border-slate-200">
+              <table className="border-separate border-spacing-0 text-[11px]" style={{ minWidth: 220 + Math.max(1, matrix.necs.length) * 150 }}>
+                <thead>
+                  <tr>
+                    <th scope="col" className="sticky left-0 top-0 z-30 min-w-[200px] border-b border-r border-slate-200 bg-white px-3 py-2 text-left text-[10px] font-bold uppercase tracking-wide text-slate-500">Fakulti</th>
+                    {matrix.necs.map(function (nec) {
+                      return (
+                        <th
+                          key={nec}
+                          scope="col"
+                          className="sticky top-0 z-20 min-w-[140px] max-w-[170px] whitespace-normal break-words border-b border-slate-200 bg-white px-2 py-2 text-left align-bottom text-[10px] font-bold leading-tight text-slate-600"
+                        >
+                          {nec}
+                        </th>
+                      );
+                    })}
+                    <th scope="col" className="sticky right-0 top-0 z-30 border-b border-l border-slate-200 bg-white px-2 py-2 text-right text-[10px] font-bold uppercase tracking-wide text-slate-500">Jumlah</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrix.rows.map(function (row) {
+                    return (
+                      <tr key={row.faculty}>
+                        <th scope="row" className="sticky left-0 z-10 min-w-[200px] max-w-[260px] border-b border-r border-slate-200 bg-white px-3 py-2 text-left text-[11px] font-semibold text-slate-700">
+                          {row.faculty}
+                        </th>
+                        {row.counts.map(function (count, columnIndex) {
+                          const nec = matrix.necs[columnIndex];
+                          const style = supervisionHeatStyle(count, matrix.max);
+                          const label = row.faculty + " · " + nec + ": " + supervisionFormatNumber(count) + " tugasan penyeliaan";
+                          return (
+                            <td key={nec} className="border-b border-slate-100 p-1">
+                              <button
+                                type="button"
+                                title={label}
+                                aria-label={label}
+                                onMouseEnter={function () { showCell(row.faculty, nec, count); }}
+                                onFocus={function () { showCell(row.faculty, nec, count); }}
+                                className="block w-full rounded px-2 py-2 text-right text-[11px] font-bold tabular-nums"
+                                style={{ backgroundColor: style.background, color: style.color, border: style.border }}
+                              >
+                                {supervisionFormatNumber(count)}
+                              </button>
+                            </td>
+                          );
+                        })}
+                        <td className="sticky right-0 z-10 border-b border-l border-slate-200 bg-white px-2 py-2 text-right text-[11px] font-bold tabular-nums text-slate-700">
+                          {supervisionFormatNumber(row.total)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {matrix.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={Math.max(2, matrix.necs.length + 2)} className="px-3 py-6 text-center text-xs text-slate-500">Tiada sel untuk pilihan semasa.</td>
+                    </tr>
+                  )}
+                </tbody>
+                {matrix.rows.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      <th scope="row" className="sticky bottom-0 left-0 z-30 border-r border-t border-slate-200 bg-slate-50 px-3 py-2 text-left text-[11px] font-bold text-slate-700">Jumlah</th>
+                      {matrix.colTotals.map(function (total, index) {
+                        return (
+                          <td key={matrix.necs[index]} className="sticky bottom-0 z-10 border-t border-slate-200 bg-slate-50 px-2 py-2 text-right text-[11px] font-bold tabular-nums text-slate-700">
+                            {supervisionFormatNumber(total)}
+                          </td>
+                        );
+                      })}
+                      <td className="sticky bottom-0 right-0 z-30 border-l border-t border-slate-200 bg-slate-50 px-2 py-2 text-right text-[11px] font-extrabold tabular-nums text-slate-800">
+                        {supervisionFormatNumber(matrix.grandTotal)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Jumlah baris dan lajur diselaraskan dengan jumlah pilihan semasa ({supervisionFormatNumber(matrix.grandTotal)} tugasan penyeliaan). Seret secara mendatar pada skrin kecil untuk melihat semua bidang NEC.
+            </p>
+          </Card>
+        );
+      }
+
+      function SupervisionStateCard({ kind, title, message, detail, onRetry }) {
+        const errorTone = kind === "access";
+        return (
+          <div role={errorTone ? "alert" : "status"} className={"ggn-state-card " + (errorTone ? "ggn-state-error" : "")}>
+            <p className="ggn-sidebar-eyebrow">{kind === "config" ? "Konfigurasi" : kind === "access" ? "Akses data" : "Beban Penyeliaan"}</p>
+            <h2 className="mt-2 text-lg font-bold tracking-tight">{title}</h2>
+            {message && <p className="mt-2 text-sm leading-6">{message}</p>}
+            {detail && <div className="mt-2 text-xs leading-5 opacity-90">{detail}</div>}
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="ggn-btn ggn-btn-primary mt-4">Cuba lagi</button>
+            )}
+          </div>
+        );
+      }
+
+      function SupervisionModule() {
+        const [filters, setFilters] = React.useState({ metric: "all", status: "", faculty: "", nec: "" });
+        const [result, setResult] = React.useState(null);
+        const [loading, setLoading] = React.useState(true);
+        const [error, setError] = React.useState("");
+        const [sort, setSort] = React.useState({ key: "count", dir: "desc" });
+        const loadSeqRef = React.useRef(0);
+
+        const load = function (nextFilters, force) {
+          const seq = loadSeqRef.current + 1;
+          loadSeqRef.current = seq;
+          setLoading(true);
+          setError("");
+          serverCache.call("getSupervisionBeban", [nextFilters], { ttl: 30000, force: !!force })
+            .then(function (response) {
+              if (loadSeqRef.current !== seq) return;
+              setResult(response);
+              setLoading(false);
+            })
+            .catch(function (err) {
+              if (loadSeqRef.current !== seq) return;
+              setError(supervisionAccessMessage(err && err.message ? err.message : err));
+              setLoading(false);
+            });
+        };
+
+        React.useEffect(function () {
+          load(filters, false);
+        }, [filters.metric, filters.status, filters.faculty, filters.nec]);
+
+        const changeFilter = function (key, value) {
+          setFilters(function (previous) {
+            const next = Object.assign({}, previous);
+            next[key] = value;
+            return next;
+          });
+        };
+
+        const resetFilters = function () {
+          setFilters({ metric: "all", status: "", faculty: "", nec: "" });
+        };
+
+        const handleSort = function (column) {
+          setSort(function (previous) {
+            if (previous.key === column) return { key: column, dir: previous.dir === "asc" ? "desc" : "asc" };
+            return { key: column, dir: column === "faculty" ? "asc" : "desc" };
+          });
+        };
+
+        const ready = result && result.state === "ready";
+        const displayResult = ready ? result : null;
+
+        return (
+          <div className="space-y-4">
+            {displayResult && (displayResult.options || displayResult.noResults) && (
+              <SupervisionFilterPanel
+                result={displayResult}
+                filters={filters}
+                loading={loading}
+                onChange={changeFilter}
+                onReset={resetFilters}
+                onRefresh={function () { load(filters, true); }}
+              />
+            )}
+
+            {loading && (
+              <LoadingBlock
+                label={result ? "Mengemas kini data beban penyeliaan..." : "Memuatkan data beban penyeliaan..."}
+                rows={result ? 2 : 4}
+              />
+            )}
+
+            {!loading && error && (
+              <SupervisionStateCard
+                kind="access"
+                title="Akses data penyeliaan tidak tersedia"
+                message={error}
+                onRetry={function () { load(filters, true); }}
+              />
+            )}
+
+            {!loading && !error && result && result.state === "not_configured" && (
+              <SupervisionStateCard
+                kind="config"
+                title="Konfigurasi belum lengkap"
+                message="Tetapkan Script Property SUPERVISION_SPREADSHEET_ID kepada ID Google Sheet sumber penyeliaan, kemudian muat semula."
+                detail={<span>Data penyeliaan belum disediakan sehingga sumber dikonfigurasi. Script Property SPREADSHEET_ID sedia ada tidak diubah dan terus digunakan oleh modul lain.</span>}
+              />
+            )}
+
+            {!loading && !error && result && result.state === "data_access" && (
+              <SupervisionStateCard
+                kind="access"
+                title="Akses data penyeliaan tidak tersedia"
+                message={result.message || "Spreadsheet sumber penyeliaan tidak dapat dibuka. Semak SUPERVISION_SPREADSHEET_ID dan kebenaran akaun pelaksana."}
+                onRetry={function () { load(filters, true); }}
+              />
+            )}
+
+            {!loading && !error && result && (result.state === "empty" || result.state === "schema_error") && (
+              <SupervisionStateCard
+                kind="empty"
+                title={result.message || "Data penyeliaan belum disediakan"}
+                message={result.state === "schema_error"
+                  ? "Tab sumber sudah wujud tetapi lajur wajib tidak dijumpai."
+                  : "Tab \"Bil Penyeliaan Aktif New\" tiada atau kosong dalam spreadsheet sumber penyeliaan."}
+                detail={result.missingHeaders && result.missingHeaders.length ? <span>Lajur wajib tiada: {result.missingHeaders.join(", ")}.</span> : null}
+              />
+            )}
+
+            {!loading && !error && ready && result.noResults && (
+              <div className="space-y-3">
+                <SupervisionQualityNotice result={result} />
+                <div className="ggn-state-card" role="status">
+                  <p className="ggn-sidebar-eyebrow">Penapis</p>
+                  <h2 className="mt-2 text-base font-bold">Tiada hasil untuk penapis semasa.</h2>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">Cuba pilih fakulti, bidang NEC atau status staf lain.</p>
+                  <button type="button" onClick={resetFilters} className="ggn-btn ggn-btn-primary mt-4">Tetapkan semula penapis</button>
+                </div>
+              </div>
+            )}
+
+            {!loading && !error && ready && !result.noResults && (
+              <>
+                <SupervisionSummary result={result} />
+                <SupervisionQualityNotice result={result} />
+                <SupervisionFacultyHeatmap result={result} sort={sort} onSort={handleSort} />
+                <SupervisionNecHeatmap result={result} />
+              </>
+            )}
+          </div>
+        );
+      }
+      /* supervision-view:end */
 
       /* ------------------------------------------------------------------ *
        * App

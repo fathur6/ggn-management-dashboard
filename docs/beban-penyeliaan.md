@@ -3,7 +3,7 @@
 ## Overview
 
 `Beban Penyeliaan` is a read-only dashboard module added to the existing
-React/Tailwind interface (`index.html` + `SupervisionView.html`) with a Google Apps
+React/Tailwind interface (`index.html`, with the Supervision component inlined) with a Google Apps
 Script backend (`Supervision.gs`) and a dedicated Google Sheet as the source.
 It reuses the dashboard navigation, visual primitives, loading helpers and
 server-side access rules (`orgIdentity_()`), including the existing Google
@@ -74,7 +74,7 @@ Operational configuration completed:
 3. `clasp push --force` pushed the 8 project files to the Apps Script project.
 4. A temporary one-time setup endpoint/function used only to write the Script
    Property was removed and the remote content was verified clean (no
-   `setupToken` endpoint, `Supervision.gs` and `SupervisionView.html` present,
+   `setupToken` endpoint, `Supervision.gs` and the inlined supervision block present,
    manifest restored to `access: ANYONE`). The temporary deployment was
    deleted.
 5. Production deployment `AKfycby9B2IOUFJeUyYcweNcyJCVLBpgeoGlvamA_VuDGvc3L8PWqMCHrFisseY6CynB3t8-`
@@ -219,8 +219,7 @@ Results on this change:
   required BM labels/states.
 - `scripts/check-leave-calendar-embed.js`: **21 checks passed** (existing).
 - `scripts/check-navigation-performance.js`: **47 checks passed** (existing).
-- Combined `index.html` + included `SupervisionView.html` Babel script parsed as
-  JSX without syntax errors.
+- The inlined `index.html` Babel script parsed as JSX without syntax errors.
 - Complete sample verification (attached
   `DATA PENYELIA PG 30122026.xlsx`, read locally read-only with identity values
   hashed and names discarded in memory; no data persisted in the repository):
@@ -246,25 +245,25 @@ Added:
 
 - `Supervision.gs` — batched read-only server, aggregation, validation, quality
   flags, roster metrics, reconciliation, access enforcement.
-- `SupervisionView.html` — React/Tailwind module component and heatmap helpers,
-  included into the existing dashboard script.
+- `index.html` — inline the Supervision component (between `supervision-view`
+  markers), sidebar navigation item, view render, initial-view allow-list and
+  topbar title. Existing local changes in `index.html`, `board.html`,
+  `docs/organisation-tasks.md` and `scripts/check-leave-calendar-embed.js` were
+  preserved.
 - `scripts/check-supervision-beban.js` — synthetic automated checks.
 - `docs/beban-penyeliaan.md` — this documentation.
 
 Modified minimally:
 
 - `Code.gs` — add `penyeliaan` to `APP_VIEWS_`.
-- `index.html` — include `SupervisionView`, sidebar navigation item, view render,
-  initial-view allow-list and topbar title. Existing uncommitted local changes
-  in `index.html`, `board.html`, `docs/organisation-tasks.md` and
-  `scripts/check-leave-calendar-embed.js` were preserved.
 - `README.md` — document the new Script Property and module link.
 
 Completed operational actions: source workbook import into the dedicated Google
 Sheet (all five tabs, exact read-back), `SUPERVISION_SPREADSHEET_ID` Script
 Property configuration, reader sharing with the deploying account,
 `clasp push --force`, cleanup of temporary setup function/deployment, and
-production deployment update to **@138**. Linear write-back was not performed.
+production deployment update to **@138** (later @140 for the raw-include fix;
+component inlined for @141). Linear write-back was not performed.
 
 Rollback/next steps: the module is read-only, so rolling back code requires
 reverting the relevant commit/files and redeploying; no spreadsheet data schema

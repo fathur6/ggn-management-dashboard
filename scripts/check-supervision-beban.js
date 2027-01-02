@@ -10,8 +10,9 @@ const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 const server = fs.readFileSync(path.join(root, 'Supervision.gs'), 'utf8');
-const client = fs.readFileSync(path.join(root, 'SupervisionView.html'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const clientMatch = index.match(/\/\* supervision-view:start \*\/([\s\S]*?)\/\* supervision-view:end \*\//);
+const client = clientMatch ? clientMatch[1] : '';
 const code = fs.readFileSync(path.join(root, 'Code.gs'), 'utf8');
 
 const checks = [];
@@ -372,8 +373,8 @@ check('frontend distinguishes explicit zero from missing roster data',
  * Static integration / documentation-of-behaviour checks
  * ------------------------------------------------------------------ */
 check('Code.gs route allows penyeliaan view', /APP_VIEWS_ = \[[^\]]*'penyeliaan'/.test(code));
-check('index.html includes Supervision template and navigation entry',
-  /<\?!= include\('SupervisionView'\) \?>/.test(index) &&
+check('index.html inlines Supervision component and navigation entry',
+  client.trim().length > 1000 &&
   /\{ key: "penyeliaan", label: "Beban Penyeliaan"/.test(index) &&
   /view === "penyeliaan" && <SupervisionModule \/>/.test(index) &&
   /penyeliaan: \["Beban Penyeliaan"/.test(index));

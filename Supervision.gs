@@ -647,7 +647,3 @@ function getSupervisionBeban(payload) {
     });
   }
 }
-
-function include(filename) {
-  return HtmlService.createHtmlOutputFromFile(filename).getContent();
-}
